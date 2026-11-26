@@ -1,0 +1,42 @@
+"""Application configuration loaded from environment variables."""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # API
+    api_title: str = "OSINT Scanner API"
+    api_version: str = "0.1.0"
+    api_prefix: str = "/api/v1"
+
+    # Server
+    host: str = "0.0.0.0"
+    port: int = 8000
+    debug: bool = False
+
+    # Auth — a simple shared bearer token between the app and backend.
+    # Set this in your .env and in the Android app's local.properties.
+    api_token: str = "change-me-to-a-long-random-string"
+
+    # Rate limiting (per client IP)
+    rate_limit_per_minute: int = 30
+
+    # Optional external service keys. Everything still works without them,
+    # but these endpoints give richer data when provided.
+    hibp_api_key: str | None = None            # haveibeenpwned.com
+    numverify_api_key: str | None = None       # numverify.com (phone)
+    hunter_api_key: str | None = None          # hunter.io (email discovery)
+    leakcheck_api_key: str | None = None       # leakcheck.io
+    shodan_api_key: str | None = None          # shodan.io (IP/host)
+
+    # Network behavior
+    request_timeout: float = 20.0
+    max_concurrent_scans: int = 20
+
+    @property
+    def user_agent(self) -> str:
+        return f"osint-scanner/{self.api_version} (+security-research)"
+
+
+settings = Settings()

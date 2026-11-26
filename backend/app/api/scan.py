@@ -1,0 +1,97 @@
+"""Scan endpoints — one per target type plus a generic dispatcher."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from app.core.config import settings
+from app.core.models import ScanResult
+from app.core.security import require_token
+from app.scanners.base import registry
+
+router = APIRouter(dependencies=[Depends(require_token)])
+
+
+class ScanRequest(BaseModel):
+    target: str = Field(..., min_length=1, max_length=256)
+
+
+async def _run_scan(target: str, scan_type: str) -> ScanResult:
+    scanners = registry.for_target(scan_type)
+    if not scanners:
+        raise HTTPException(400, f"unknown scan type: {scan_type}")
+
+    started = datetime.now(timezone.utc)
+    async with httpx.AsyncClient(
+        timeout=settings.request_timeout,
+        follow_redirects=True,
+    ) as client:
+        results = await asyncio.gather(*[s.safe_run(target, client) for s in scanners])
+
+    hits, errors = [], []
+    for h, e in results:
+        hits.extend(h)
+        if e:
+            errors.append(e)
+
+    finished = datetime.now(timezone.utc)
+    return ScanResult(
+        target=target,
+        scan_type=scan_type,
+        started_at=started,
+        finished_at=finished,
+        duration_ms=int((finished - started).total_seconds() * 1000),
+        hits=hits,
+        errors=errors,
+    )
+
+
+@router.post("/scan/email", response_model=ScanResult)
+async def scan_email(body: ScanRequest) -> ScanResult:
+    return await _run_scan(body.target.strip().lower(), "email")
+
+
+@router.post("/scan/username", response_model=ScanResult)
+async def scan_username(body: ScanRequest) -> ScanResult:
+    return await _run_scan(body.target.strip(), "username")
+
+
+@router.post("/scan/phone", response_model=ScanResult)
+async def scan_phone(body: ScanRequest) -> ScanResult:
+    return await _run_scan(body.target.strip(), "phone")
+
+
+@router.post("/scan/password", response_model=ScanResult)
+async def scan_password(body: ScanRequest) -> ScanResult:
+    # Password cleartext is hashed locally inside the scanner — the cleartext
+    # never leaves the process. Still: warn users to use test values.
+    return await _run_scan(body.target, "password")
+
+
+@router.post("/scan/domain", response_model=ScanResult)
+async def scan_domain(body: ScanRequest) -> ScanResult:
+    return await _run_scan(body.target.strip().lower(), "domain")
+
+
+@router.post("/scan/ip", response_model=ScanResult)
+async def scan_ip(body: ScanRequest) -> ScanResult:
+    return await _run_scan(body.target.strip(), "ip")
+
+
+@router.get("/scan/types")
+async def list_types() -> dict:
+    out = {}
+    for t in registry.all_types():
+        out[t] = [
+            {
+                "name": s.name,
+                "available": s.is_available(),
+                "requires_keys": list(s.requires_keys),
+            }
+            for s in registry.for_target(t)
+        ]
+    return out

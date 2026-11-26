@@ -1,0 +1,142 @@
+# OSINT Scanner
+
+A native Android app + Python backend for open-source intelligence work.
+The app gives you a clean touch UI; the backend does the actual OSINT, wrapping
+battle-tested tools (holehe, libphonenumber, Have I Been Pwned, Sherlock-style
+username search, cert-transparency subdomain discovery, WHOIS, Shodan, etc.).
+
+```
+┌─────────────────┐  HTTPS/Bearer   ┌──────────────────────┐
+│  Android app    │ ──────────────> │  FastAPI backend     │
+│  Kotlin+Compose │                 │  Scanner registry    │
+│  Material3      │ <────────────── │  holehe · maigret …  │
+└─────────────────┘   JSON results  └──────────────────────┘
+```
+
+## Why a backend?
+
+Most high-quality OSINT tools (holehe, Sherlock, maigret, phonenumbers metadata,
+breach APIs with paid tiers) are Python or need real HTTP clients with
+cookie/timing control. Trying to port them into Android would mean rewriting
+them worse. The split lets you:
+
+- keep secrets (HIBP/Shodan/Hunter keys) on a server you control;
+- rotate scanners without re-publishing the APK;
+- rate-limit from one place;
+- use the same backend from a CLI or a web UI later.
+
+Run the backend on your laptop over LAN, on a Raspberry Pi, in Docker, or
+behind Tailscale. The app talks to it with a bearer token.
+
+## App features
+
+**Scan** — six target types, severity-sorted results, tap a row to open the source.
+
+**History** — every scan is auto-saved locally (DataStore, newest-first, capped
+at 500). Tap a row to re-run the same scan. Swipe-style ✕ to delete one or
+"🗑" in the top bar to clear the lot. Nothing leaves the device.
+
+**Watchlist** — star a target from any scan screen to add it. The Watchlist
+tab shows last-known hit count + highest severity per entry, with a per-row
+"Re-scan" button and a top-bar "Re-scan all" that fans them out in parallel.
+Re-scans update both the watchlist entry and the history.
+
+**Export CSV** — the ⬇ button in the History or Watchlist top bar opens the
+system Save-File picker (Storage Access Framework); pick any location
+(Downloads, Google Drive, a USB stick, …) and the current list is written
+there as RFC-4180 CSV with UTC ISO-8601 timestamps. Nothing uploaded on your
+behalf — the file goes exactly where you point it.
+
+Storage: two typed, file-backed `DataStore<T>` instances serialized as JSON
+(`history.json`, `watchlist.json`) in the app's private storage. No cloud
+backup (opted out in `data_extraction_rules.xml`).
+
+## Scan types
+
+| Target       | What runs                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, Hunter.io*, HaveIBeenPwned*                  |
+| **Username** | ~40 social/dev platforms (GitHub, Reddit, Instagram, TikTok, Mastodon, Keybase, Lichess, …)   |
+| **Phone**    | libphonenumber (region/carrier/type/timezone), numverify*, WhatsApp/Signal invite link checks |
+| **Password** | HIBP Pwned Passwords (k-anonymity — cleartext never leaves the backend)                       |
+| **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, crt.sh subdomain enumeration                                   |
+| **IP**       | ip-api (geo + ASN), Shodan*                                                                   |
+
+`*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
+
+## Backend setup
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env     # edit API_TOKEN and any optional keys
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Or with Docker:
+
+```bash
+cd backend
+docker build -t osint-scanner .
+docker run --rm -p 8000:8000 --env-file .env osint-scanner
+```
+
+Verify:
+
+```bash
+curl -s -H "Authorization: Bearer $API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"target":"user@example.com"}' \
+     http://localhost:8000/api/v1/scan/email | jq .
+```
+
+## Android setup
+
+Open `android/` in Android Studio (Koala or newer). Copy
+`local.properties.example` to `local.properties` and fill in:
+
+```properties
+sdk.dir=/Users/you/Library/Android/sdk
+OSINT_API_BASE_URL=http://10.0.2.2:8000/api/v1/   # emulator talking to host
+OSINT_API_TOKEN=same-token-as-backend
+```
+
+For a real device on your LAN, use your machine's LAN IP
+(`http://192.168.1.42:8000/api/v1/`) and make sure the backend is reachable
+from the phone.
+
+Build & run; pick a scan type from the home grid, enter a target, tap Scan.
+
+## Adding a new scanner
+
+1. Create `backend/app/scanners/my_scanner.py`:
+
+   ```python
+   from app.scanners.base import Scanner, register
+   from app.core.models import Hit, ScanStatus, Severity
+
+   @register
+   class MyScanner(Scanner):
+       name = "myscanner"
+       target_type = "email"           # or username/phone/domain/ip/password
+
+       async def run(self, target, client):
+           # ... call APIs, return list[Hit]
+           return [Hit(source=self.name, category="demo",
+                       title="hello", status=ScanStatus.FOUND)]
+   ```
+
+2. Import it in `backend/app/scanners/__init__.py`. Done — the registry picks it up.
+
+To add sites to the username search without writing code, drop a
+`sites.json` file next to `username_scanners.py` with entries shaped like the
+defaults in that file.
+
+## Legal & ethical note
+
+OSINT tools are dual-use. Use them to check your own exposure, respond to
+security incidents, investigate consented targets, or do journalism. Do not
+use this to harass, stalk, or dox. Rate-limit yourself; most sites targeted
+here forbid automated scraping in their ToS. The backend ships with per-IP
+rate limiting on by default; keep it on.
