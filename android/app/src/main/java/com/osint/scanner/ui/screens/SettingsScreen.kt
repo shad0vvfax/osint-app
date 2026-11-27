@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.osint.scanner.BuildConfig
+import com.osint.scanner.data.repository.ConnectionStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -1,27 +1,43 @@
 package com.osint.scanner.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.osint.scanner.data.models.ScanType
+import com.osint.scanner.data.repository.ConnectionStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onScanTypeSelected: (ScanType) -> Unit,
     onOpenSettings: () -> Unit = {},
+    vm: HomeViewModel = hiltViewModel(),
 ) {
+    val status by vm.status.collectAsState()
+    LaunchedEffect(Unit) { vm.probeIfIdle() }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -33,6 +49,7 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    ConnectionDot(status, onClick = { vm.recheck() })
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
@@ -50,6 +67,40 @@ fun HomeScreen(
             items(ScanType.entries) { type ->
                 ScanTile(type, onClick = { onScanTypeSelected(type) })
             }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionDot(status: ConnectionStatus, onClick: () -> Unit) {
+    val (color, label) = when (status) {
+        ConnectionStatus.Idle -> Color(0xFF9E9E9E) to "Backend status unknown — tap to check"
+        ConnectionStatus.Testing -> Color(0xFFFFB300) to "Checking backend…"
+        is ConnectionStatus.Ok -> Color(0xFF2E7D32) to "Backend reachable (${status.typeCount} types)"
+        is ConnectionStatus.Failed -> Color(0xFFC62828) to "Backend unreachable: ${status.reason}"
+    }
+    Box(
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (status is ConnectionStatus.Testing) {
+            CircularProgressIndicator(
+                color = color,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(14.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(color),
+            )
         }
     }
 }

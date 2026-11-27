@@ -15,10 +15,10 @@ username search, cert-transparency subdomain discovery, WHOIS, Shodan, etc.).
 
 ## Why a backend?
 
-Most high-quality OSINT tools (holehe, Sherlock, maigret, phonenumbers metadata,
-breach APIs with paid tiers) are Python or need real HTTP clients with
-cookie/timing control. Trying to port them into Android would mean rewriting
-them worse. The split lets you:
+Most high-quality OSINT tools (holehe, Sherlock-style username search,
+phonenumbers metadata, breach APIs with paid tiers) are Python or need real
+HTTP clients with cookie/timing control. Trying to port them into Android
+would mean rewriting them worse. The split lets you:
 
 - keep secrets (HIBP/Shodan/Hunter keys) on a server you control;
 - rotate scanners without re-publishing the APK;
