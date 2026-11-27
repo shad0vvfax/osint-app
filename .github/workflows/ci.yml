@@ -34,12 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
+        with:
+          # Default behavior installs the deprecated `tools` package and
+          # fails on recent cmdline-tools. Install nothing here; Gradle's
+          # Android plugin pulls in the SDK components it needs.
+          packages: ""
 
       - uses: gradle/actions/setup-gradle@v4
 
