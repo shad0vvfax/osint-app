@@ -118,19 +118,30 @@ curl -s -H "Authorization: Bearer $API_TOKEN" \
 ## Android setup
 
 Open `android/` in Android Studio (Koala or newer). Copy
-`local.properties.example` to `local.properties` and fill in:
+`local.properties.example` to `local.properties` and set at minimum:
 
 ```properties
 sdk.dir=/Users/you/Library/Android/sdk
-OSINT_API_BASE_URL=http://10.0.2.2:8000/api/v1/   # emulator talking to host
+```
+
+Build & run; pick a scan type from the home grid, enter a target, tap Scan.
+
+On first launch, open the **Settings** screen (⚙ in the top bar) and enter
+your backend URL and token — these are stored on-device and take effect
+immediately, no rebuild needed. For the emulator talking to a backend on
+the host, use `http://10.0.2.2:8000/api/v1/`; for a real device on your
+LAN, use your machine's LAN IP (e.g. `http://192.168.1.42:8000/api/v1/`).
+
+Optional: if you'd rather bake defaults into the APK so a fresh install
+works without opening Settings, also add
+
+```properties
+OSINT_API_BASE_URL=http://10.0.2.2:8000/api/v1/
 OSINT_API_TOKEN=same-token-as-backend
 ```
 
-For a real device on your LAN, use your machine's LAN IP
-(`http://192.168.1.42:8000/api/v1/`) and make sure the backend is reachable
-from the phone.
-
-Build & run; pick a scan type from the home grid, enter a target, tap Scan.
+to `local.properties`. The Settings screen still overrides these at
+runtime; they're just the fallback the build uses when nothing is stored.
 
 ## Running tests
 

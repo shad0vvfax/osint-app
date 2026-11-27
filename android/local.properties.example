@@ -1,7 +1,10 @@
-# Copy to local.properties and fill in. Not checked into git.
+# Copy to local.properties and set sdk.dir. Not checked into git.
 sdk.dir=/path/to/your/Android/sdk
 
-# Where the backend runs. On the Android emulator, 10.0.2.2 is host loopback.
-# On a real device on your LAN, use your machine's LAN IP (e.g. 192.168.1.42).
-OSINT_API_BASE_URL=http://10.0.2.2:8000/api/v1/
-OSINT_API_TOKEN=change-me-to-a-long-random-string
+# Optional: bake-in defaults for the backend URL + token. The Settings
+# screen in the app overrides these at runtime, so you can also leave
+# them out and enter the values on first launch.
+# On the Android emulator, 10.0.2.2 is host loopback. On a real device
+# on your LAN, use your machine's LAN IP (e.g. 192.168.1.42).
+#OSINT_API_BASE_URL=http://10.0.2.2:8000/api/v1/
+#OSINT_API_TOKEN=change-me-to-a-long-random-string
