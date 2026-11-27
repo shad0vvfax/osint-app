@@ -50,4 +50,4 @@ jobs:
 
       - name: Assemble debug APK
         working-directory: android
-        run: gradle --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug
