@@ -25,6 +25,7 @@ import androidx.navigation.navArgument
 import com.osint.scanner.ui.screens.HistoryScreen
 import com.osint.scanner.ui.screens.HomeScreen
 import com.osint.scanner.ui.screens.ScanScreen
+import com.osint.scanner.ui.screens.SettingsScreen
 import com.osint.scanner.ui.screens.WatchlistScreen
 
 private sealed class Tab(val route: String, val label: String,
@@ -74,9 +75,13 @@ fun AppRoot() {
             modifier = Modifier.padding(inner),
         ) {
             composable(Tab.Scan.route) {
-                HomeScreen(onScanTypeSelected = { type ->
-                    nav.navigate("scan/${type.id}")
-                })
+                HomeScreen(
+                    onScanTypeSelected = { type -> nav.navigate("scan/${type.id}") },
+                    onOpenSettings = { nav.navigate("settings") },
+                )
+            }
+            composable("settings") {
+                SettingsScreen(onBack = { nav.popBackStack() })
             }
             composable(Tab.History.route) {
                 HistoryScreen(onReplay = { typeId, target ->

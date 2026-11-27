@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -17,16 +18,26 @@ import com.osint.scanner.data.models.ScanType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onScanTypeSelected: (ScanType) -> Unit) {
+fun HomeScreen(
+    onScanTypeSelected: (ScanType) -> Unit,
+    onOpenSettings: () -> Unit = {},
+) {
     Scaffold(
         topBar = {
-            TopAppBar(title = {
-                Column {
-                    Text("OSINT Scanner", fontWeight = FontWeight.SemiBold)
-                    Text("open-source intelligence toolkit",
-                         style = MaterialTheme.typography.labelMedium)
-                }
-            })
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("OSINT Scanner", fontWeight = FontWeight.SemiBold)
+                        Text("open-source intelligence toolkit",
+                             style = MaterialTheme.typography.labelMedium)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                },
+            )
         }
     ) { padding ->
         LazyVerticalGrid(

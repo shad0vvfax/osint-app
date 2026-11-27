@@ -3,7 +3,9 @@ package com.osint.scanner.di
 import android.content.Context
 import androidx.datastore.core.DataStore
 import com.osint.scanner.data.local.historyDataStore
+import com.osint.scanner.data.local.settingsDataStore
 import com.osint.scanner.data.local.watchlistDataStore
+import com.osint.scanner.data.models.AppSettings
 import com.osint.scanner.data.models.HistoryList
 import com.osint.scanner.data.models.WatchlistList
 import dagger.Module
@@ -24,4 +26,8 @@ object DataModule {
     @Provides @Singleton
     fun provideWatchlistStore(@ApplicationContext ctx: Context): DataStore<WatchlistList> =
         ctx.watchlistDataStore
+
+    @Provides @Singleton
+    fun provideSettingsStore(@ApplicationContext ctx: Context): DataStore<AppSettings> =
+        ctx.settingsDataStore
 }

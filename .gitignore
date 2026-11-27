@@ -16,6 +16,10 @@ android/.cxx/
 android/*.iml
 android/app/*.iml
 
+# IDE files at repo root (Android Studio opening repo root rather than android/)
+.idea/
+*.iml
+
 # OS
 .DS_Store
 Thumbs.db

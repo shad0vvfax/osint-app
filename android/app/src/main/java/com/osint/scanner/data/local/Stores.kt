@@ -5,6 +5,7 @@ import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.Serializer
 import androidx.datastore.dataStore
+import com.osint.scanner.data.models.AppSettings
 import com.osint.scanner.data.models.HistoryList
 import com.osint.scanner.data.models.WatchlistList
 import kotlinx.serialization.SerializationException
@@ -44,6 +45,19 @@ object WatchlistSerializer : Serializer<WatchlistList> {
     }
 }
 
+object SettingsSerializer : Serializer<AppSettings> {
+    override val defaultValue = AppSettings()
+    override suspend fun readFrom(input: InputStream): AppSettings = try {
+        json.decodeFromString(AppSettings.serializer(),
+            input.readBytes().decodeToString().ifEmpty { "{}" })
+    } catch (e: SerializationException) {
+        throw CorruptionException("settings.json corrupted", e)
+    }
+    override suspend fun writeTo(t: AppSettings, output: OutputStream) {
+        output.write(json.encodeToString(AppSettings.serializer(), t).encodeToByteArray())
+    }
+}
+
 // File-backed, typed DataStores. Each Context extension is a lazy singleton.
 val Context.historyDataStore: DataStore<HistoryList> by dataStore(
     fileName = "history.json",
@@ -53,4 +67,9 @@ val Context.historyDataStore: DataStore<HistoryList> by dataStore(
 val Context.watchlistDataStore: DataStore<WatchlistList> by dataStore(
     fileName = "watchlist.json",
     serializer = WatchlistSerializer,
+)
+
+val Context.settingsDataStore: DataStore<AppSettings> by dataStore(
+    fileName = "settings.json",
+    serializer = SettingsSerializer,
 )
