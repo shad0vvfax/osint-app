@@ -175,6 +175,116 @@ class ProfileSearchScanner(Scanner):
         return [h for h in results if h]
 
 
+@register
+class SteamWebApiScanner(Scanner):
+    """Steam Web API — rich profile + ban data for a vanity URL.
+
+    Upgrades the basic HTTP existence check by resolving the vanity URL to
+    a Steam64 ID and pulling public profile data and ban status.
+    """
+    name = "steam_web_api"
+    target_type = "username"
+    requires_keys = ("steam_api_key",)
+    timeout = 20.0
+
+    _VISIBILITY = {1: "private", 2: "friends-only", 3: "public"}
+
+    async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
+        if not USERNAME_RE.match(target):
+            return []
+        key = settings.steam_api_key
+
+        r = await client.get(
+            "https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/",
+            params={"key": key, "vanityurl": target},
+        )
+        if r.status_code != 200:
+            return []
+        resolve = (r.json() or {}).get("response") or {}
+        if resolve.get("success") != 1 or not resolve.get("steamid"):
+            return []
+        steam_id = resolve["steamid"]
+
+        sr, br = await asyncio.gather(
+            client.get(
+                "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/",
+                params={"key": key, "steamids": steam_id},
+            ),
+            client.get(
+                "https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/",
+                params={"key": key, "steamids": steam_id},
+            ),
+        )
+
+        hits: list[Hit] = []
+        profile_url = f"https://steamcommunity.com/profiles/{steam_id}"
+
+        if sr.status_code == 200:
+            players = ((sr.json() or {}).get("response") or {}).get("players") or []
+            if players:
+                p = players[0]
+                visibility = self._VISIBILITY.get(
+                    p.get("communityvisibilitystate"), "?"
+                )
+                summary_bits = [
+                    f"Steam64 {steam_id}",
+                    f"profile {visibility}",
+                ]
+                if p.get("realname"):
+                    summary_bits.append(f"realname {p['realname']}")
+                if p.get("loccountrycode"):
+                    summary_bits.append(f"country {p['loccountrycode']}")
+                hits.append(Hit(
+                    source="steam_web_api", category="social_profile",
+                    title=f"Steam: {p.get('personaname', target)}",
+                    url=p.get("profileurl") or profile_url,
+                    status=ScanStatus.FOUND, severity=Severity.LOW,
+                    summary="; ".join(summary_bits),
+                    data={
+                        "steamid": steam_id,
+                        "persona": p.get("personaname"),
+                        "realname": p.get("realname"),
+                        "avatar": p.get("avatarfull"),
+                        "country": p.get("loccountrycode"),
+                        "profile_state": p.get("communityvisibilitystate"),
+                        "last_logoff": p.get("lastlogoff"),
+                        "time_created": p.get("timecreated"),
+                    },
+                ))
+
+        if br.status_code == 200:
+            players = (br.json() or {}).get("players") or []
+            if players:
+                b = players[0]
+                vac = int(b.get("NumberOfVACBans") or 0)
+                game_bans = int(b.get("NumberOfGameBans") or 0)
+                community = bool(b.get("CommunityBanned"))
+                trade = b.get("EconomyBan") or "none"
+                if vac or game_bans or community or trade not in ("none", ""):
+                    bits: list[str] = []
+                    if vac:
+                        bits.append(f"{vac} VAC ban(s)")
+                    if game_bans:
+                        bits.append(f"{game_bans} game ban(s)")
+                    if community:
+                        bits.append("community banned")
+                    if trade and trade != "none":
+                        bits.append(f"trade ban: {trade}")
+                    days = b.get("DaysSinceLastBan")
+                    if days:
+                        bits.append(f"last ban {days}d ago")
+                    hits.append(Hit(
+                        source="steam_web_api", category="ban_status",
+                        title="Steam bans on record",
+                        url=profile_url,
+                        status=ScanStatus.FOUND, severity=Severity.HIGH,
+                        summary="; ".join(bits),
+                        data=b,
+                    ))
+
+        return hits
+
+
 # ---------------------------------------------------------------------------
 # Maigret — deep scan (optional)
 #

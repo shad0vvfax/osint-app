@@ -157,7 +157,7 @@ private fun HintText(type: ScanType) {
     Text(
         when (type) {
             ScanType.EMAIL -> "Registration on ~120 sites, breaches (HIBP + XposedOrNot), Gravatar, mail-domain DNS, disposable-provider check."
-            ScanType.USERNAME -> "Searches ~40 social/dev platforms. Deep scan adds ~500 more via maigret."
+            ScanType.USERNAME -> "~40 social/dev platforms + Steam Web API (if key set). Deep scan adds ~500 more via maigret."
             ScanType.PHONE -> "Parses number, resolves region/carrier, and lists messenger invite links."
             ScanType.PASSWORD -> "HIBP breach check (k-anonymity) and local zxcvbn strength scoring."
             ScanType.DOMAIN -> "WHOIS, DNS, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint."

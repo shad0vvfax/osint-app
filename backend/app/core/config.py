@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     hunter_api_key: str | None = None          # hunter.io (email discovery)
     leakcheck_api_key: str | None = None       # leakcheck.io
     shodan_api_key: str | None = None          # shodan.io (IP/host)
+    steam_api_key: str | None = None           # steamcommunity.com/dev (username)
 
     # Network behavior
     request_timeout: float = 20.0
