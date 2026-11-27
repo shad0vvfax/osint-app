@@ -72,6 +72,20 @@ to include slower, broader scanners in the run. On the API this is the
 `deep: true` field on the POST body; without it, deep-only scanners are
 skipped so a quick scan stays quick.
 
+Deep scan pulls in `maigret` via `requirements-deep.txt` (~28 extra
+packages — `lxml`, `curl-cffi`, `networkx`, Flask, …). On a laptop or Pi
+`pip install -r requirements-deep.txt` is enough. On **Termux** the
+native builds need toolchain + library headers first:
+
+```bash
+pkg install clang make cmake pkg-config libxml2 libxslt libcurl
+pip install -r requirements-deep.txt
+```
+
+Expect 5–15 min — `lxml` and `curl-cffi` compile from source. The
+backend still runs fully without this file; `maigret` is soft-imported
+and the Deep-scan checkbox just becomes a no-op.
+
 ## Backend setup
 
 ```bash
