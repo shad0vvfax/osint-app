@@ -78,6 +78,8 @@ skipped so a quick scan stays quick.
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+# Optional: enable maigret-backed deep username scan (adds ~28 packages).
+# pip install -r requirements-deep.txt
 cp .env.example .env     # edit API_TOKEN and any optional keys
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
