@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     request_timeout: float = 20.0
     max_concurrent_scans: int = 20
 
+    # Comma-separated fallback DNS resolvers, used when /etc/resolv.conf is
+    # missing (e.g. Termux on Android) or has no usable entries.
+    dns_fallback_nameservers: str = "1.1.1.1,1.0.0.1,8.8.8.8,8.8.4.4"
+
     @property
     def user_agent(self) -> str:
         return f"osint-scanner/{self.api_version} (+security-research)"

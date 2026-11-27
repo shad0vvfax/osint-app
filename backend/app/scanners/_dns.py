@@ -10,7 +10,11 @@ from __future__ import annotations
 import dns.asyncresolver
 import dns.resolver
 
-FALLBACK_NAMESERVERS = ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"]
+from app.core.config import settings
+
+
+def _fallback_nameservers() -> list[str]:
+    return [s.strip() for s in settings.dns_fallback_nameservers.split(",") if s.strip()]
 
 
 def make_resolver(timeout: float = 5.0, lifetime: float = 8.0) -> dns.asyncresolver.Resolver:
@@ -18,9 +22,9 @@ def make_resolver(timeout: float = 5.0, lifetime: float = 8.0) -> dns.asyncresol
         resolver = dns.asyncresolver.Resolver()
     except dns.resolver.NoResolverConfiguration:
         resolver = dns.asyncresolver.Resolver(configure=False)
-        resolver.nameservers = list(FALLBACK_NAMESERVERS)
+        resolver.nameservers = _fallback_nameservers()
     if not resolver.nameservers:
-        resolver.nameservers = list(FALLBACK_NAMESERVERS)
+        resolver.nameservers = _fallback_nameservers()
     resolver.timeout = timeout
     resolver.lifetime = lifetime
     return resolver
