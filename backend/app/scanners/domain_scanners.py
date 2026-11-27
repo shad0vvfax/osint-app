@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import re
 
-import dns.asyncresolver
 import httpx
 import whois
 
 from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
+from app.scanners._dns import make_resolver
 from app.scanners.base import Scanner, register
 
 DOMAIN_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.[A-Za-z]{2,})+$")
@@ -54,9 +54,7 @@ class DnsRecordsScanner(Scanner):
     async def run(self, target: str, _: httpx.AsyncClient) -> list[Hit]:
         if not DOMAIN_RE.match(target):
             return []
-        resolver = dns.asyncresolver.Resolver()
-        resolver.timeout = 5
-        resolver.lifetime = 8
+        resolver = make_resolver()
 
         hits: list[Hit] = []
         for rtype in ("A", "AAAA", "MX", "NS", "TXT", "CNAME"):

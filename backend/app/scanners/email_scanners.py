@@ -13,11 +13,11 @@ import asyncio
 import hashlib
 import re
 
-import dns.asyncresolver
 import httpx
 
 from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
+from app.scanners._dns import make_resolver
 from app.scanners.base import Scanner, register
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -122,9 +122,7 @@ class DnsScanner(Scanner):
         if not _valid(target):
             return []
         domain = target.split("@", 1)[1]
-        resolver = dns.asyncresolver.Resolver()
-        resolver.timeout = 5
-        resolver.lifetime = 8
+        resolver = make_resolver()
 
         hits: list[Hit] = []
 
