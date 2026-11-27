@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 
 import httpx
+import zxcvbn as _zxcvbn
 
 from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
@@ -50,6 +51,53 @@ class HibpPwnedPasswords(Scanner):
             title="Password not found in known breaches",
             status=ScanStatus.NOT_FOUND, severity=Severity.INFO,
             summary="This is not a guarantee of strength.",
+        )]
+
+
+@register
+class ZxcvbnScanner(Scanner):
+    """Local strength estimate via Dropbox's zxcvbn.
+
+    Complements HIBP: HIBP says *has it leaked*, zxcvbn says *how guessable*.
+    All analysis is local; nothing is sent to any API.
+    """
+    name = "zxcvbn"
+    target_type = "password"
+
+    _SEVERITY_BY_SCORE = {
+        0: Severity.CRITICAL,
+        1: Severity.HIGH,
+        2: Severity.MEDIUM,
+        3: Severity.LOW,
+        4: Severity.INFO,
+    }
+
+    async def run(self, target: str, _: httpx.AsyncClient) -> list[Hit]:
+        if not target:
+            return []
+        r = _zxcvbn.zxcvbn(target)
+        score = int(r.get("score", 0))
+        crack = r.get("crack_times_display", {}).get(
+            "offline_slow_hashing_1e4_per_second", "?"
+        )
+        feedback = r.get("feedback", {}) or {}
+        warning = feedback.get("warning") or ""
+        suggestions = feedback.get("suggestions") or []
+        summary = f"Score {score}/4 — offline-hash crack time ≈ {crack}"
+        if warning:
+            summary += f"; {warning}"
+        return [Hit(
+            source="zxcvbn", category="password_strength",
+            title=f"Strength score {score}/4",
+            status=ScanStatus.FOUND,
+            severity=self._SEVERITY_BY_SCORE.get(score, Severity.MEDIUM),
+            summary=summary,
+            data={
+                "score": score,
+                "crack_times_display": r.get("crack_times_display", {}),
+                "warning": warning,
+                "suggestions": suggestions,
+            },
         )]
 
 

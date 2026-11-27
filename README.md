@@ -55,12 +55,12 @@ backup (opted out in `data_extraction_rules.xml`).
 
 | Target       | What runs                                                                                     |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, disposable-provider check, Hunter.io*, HaveIBeenPwned* |
+| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, disposable-provider check, XposedOrNot breaches, Hunter.io*, HaveIBeenPwned* |
 | **Username** | ~40 social/dev platforms (GitHub, Reddit, Instagram, TikTok, Mastodon, Keybase, Lichess, …); deep scan adds ~500 more via maigret† |
 | **Phone**    | libphonenumber (region/carrier/type/timezone), numverify*, WhatsApp/Signal invite link checks |
-| **Password** | HIBP Pwned Passwords (k-anonymity — cleartext never leaves the backend)                       |
-| **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, crt.sh + HackerTarget subdomain enumeration                    |
-| **IP**       | ip-api (geo + ASN), ISC/DShield reputation, Shodan*                                            |
+| **Password** | HIBP Pwned Passwords (k-anonymity) + local zxcvbn strength scoring                             |
+| **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint |
+| **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan* |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.

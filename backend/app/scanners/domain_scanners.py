@@ -157,3 +157,140 @@ class HackerTargetHostsearchScanner(Scanner):
             summary=preview + extra,
             data={"hosts": hosts},
         )]
+
+
+@register
+class DnssecScanner(Scanner):
+    """DNSSEC check — presence of DNSKEY/DS records.
+
+    Not a validation chain walk; just 'is this zone signed at all?'
+    """
+    name = "dnssec"
+    target_type = "domain"
+
+    async def run(self, target: str, _: httpx.AsyncClient) -> list[Hit]:
+        if not DOMAIN_RE.match(target):
+            return []
+        resolver = make_resolver(timeout=4, lifetime=6)
+
+        async def _lookup(rtype: str) -> list[str]:
+            try:
+                ans = await resolver.resolve(target, rtype)
+                return [r.to_text() for r in ans]
+            except Exception:
+                return []
+
+        dnskey = await _lookup("DNSKEY")
+        ds = await _lookup("DS")
+        signed = bool(dnskey) or bool(ds)
+        return [Hit(
+            source="dnssec", category="dns_security",
+            title="DNSSEC signed" if signed else "DNSSEC not signed",
+            status=ScanStatus.FOUND if signed else ScanStatus.NOT_FOUND,
+            severity=Severity.INFO if signed else Severity.LOW,
+            summary=f"{len(dnskey)} DNSKEY, {len(ds)} DS record(s)",
+            data={"dnskey": dnskey, "ds": ds},
+        )]
+
+
+@register
+class CaaScanner(Scanner):
+    """CAA records — which CAs are allowed to issue certs for this domain."""
+    name = "caa"
+    target_type = "domain"
+
+    async def run(self, target: str, _: httpx.AsyncClient) -> list[Hit]:
+        if not DOMAIN_RE.match(target):
+            return []
+        resolver = make_resolver(timeout=4, lifetime=6)
+        try:
+            ans = await resolver.resolve(target, "CAA")
+            records = [r.to_text() for r in ans]
+        except Exception:
+            records = []
+        if not records:
+            return [Hit(
+                source="caa", category="dns_security",
+                title="No CAA records",
+                status=ScanStatus.NOT_FOUND, severity=Severity.LOW,
+                summary="Any CA may issue certs for this domain.",
+            )]
+        return [Hit(
+            source="caa", category="dns_security",
+            title=f"{len(records)} CAA record(s)",
+            status=ScanStatus.FOUND, severity=Severity.INFO,
+            summary=", ".join(records[:5]),
+            data={"records": records},
+        )]
+
+
+@register
+class TechFingerprintScanner(Scanner):
+    """Wappalyzer-lite tech fingerprint from homepage headers + body."""
+    name = "tech_fingerprint"
+    target_type = "domain"
+    timeout = 20.0
+
+    _BODY_SIGNATURES = {
+        "WordPress":    ["wp-content", "wp-includes", "wp-json"],
+        "Drupal":       ["sites/all/", "drupal.js", "drupal-settings"],
+        "Joomla":       ["/media/jui/", "joomla"],
+        "Shopify":      ["cdn.shopify.com", "shopify.theme"],
+        "Squarespace":  ["squarespace-cdn", "static1.squarespace.com"],
+        "Wix":          ["wix.com", "parastorage.com"],
+        "Ghost":        ["ghost.io", 'content="ghost'],
+        "Webflow":      ["webflow.com", "wf-loaded"],
+        "Next.js":      ["__next_data__", "/_next/"],
+        "Nuxt":         ["__nuxt", "/_nuxt/"],
+        "React":        ["_reactrootcontainer", "react-dom"],
+        "Vue.js":       ["vue.js", "vue-router", "__vue__"],
+        "Angular":      ["ng-version=", "angular.js"],
+        "jQuery":       ["jquery.min.js", "jquery.js"],
+        "Bootstrap":    ["bootstrap.min.css", "bootstrap.css"],
+        "Tailwind":     ["tailwindcss", "tailwind.min.css"],
+        "Cloudflare":   ["__cf_bm", "cloudflare"],
+    }
+
+    async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
+        if not DOMAIN_RE.match(target):
+            return []
+        try:
+            r = await client.get(
+                f"https://{target}",
+                headers={"User-Agent": settings.user_agent},
+                timeout=10.0,
+            )
+        except Exception:
+            return []
+
+        headers_l = {k.lower(): v for k, v in r.headers.items()}
+        hints: list[str] = []
+        for h in ("server", "x-powered-by", "x-generator", "via"):
+            if h in headers_l:
+                hints.append(f"{h}: {headers_l[h]}")
+        if "cf-ray" in headers_l:
+            hints.append("cf-ray header → Cloudflare")
+
+        body = (r.text or "")[:200_000].lower()
+        detected: set[str] = set()
+        for name, sigs in self._BODY_SIGNATURES.items():
+            if any(s.lower() in body for s in sigs):
+                detected.add(name)
+        if "cf-ray" in headers_l:
+            detected.add("Cloudflare")
+
+        if not hints and not detected:
+            return []
+        summary_bits = []
+        if detected:
+            summary_bits.append(", ".join(sorted(detected)))
+        if hints:
+            summary_bits.append(hints[0])
+        return [Hit(
+            source="tech_fingerprint", category="tech_stack",
+            title=f"Tech hints for {target}",
+            url=f"https://{target}",
+            status=ScanStatus.FOUND, severity=Severity.INFO,
+            summary=" — ".join(summary_bits),
+            data={"headers": hints, "detected": sorted(detected)},
+        )]

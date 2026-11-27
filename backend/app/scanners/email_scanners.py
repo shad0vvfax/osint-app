@@ -251,6 +251,62 @@ class HibpEmailScanner(Scanner):
 
 
 @register
+class XposedOrNotScanner(Scanner):
+    """XposedOrNot breach aggregator — free, no key required.
+
+    Independent second opinion alongside HIBP, which needs a paid key.
+    """
+    name = "xposedornot"
+    target_type = "email"
+    timeout = 20.0
+
+    async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
+        if not _valid(target):
+            return []
+        r = await client.get(
+            "https://api.xposedornot.com/v1/breach-analytics",
+            params={"email": target},
+            headers={"User-Agent": settings.user_agent},
+        )
+        if r.status_code == 404:
+            return [Hit(
+                source="xposedornot", category="breach",
+                title="No breaches on XposedOrNot",
+                status=ScanStatus.NOT_FOUND, severity=Severity.INFO,
+            )]
+        if r.status_code != 200:
+            return []
+        try:
+            data = r.json()
+        except Exception:
+            return []
+        breaches = (data.get("ExposedBreaches") or {}).get("breaches_details") or []
+        if not breaches:
+            return [Hit(
+                source="xposedornot", category="breach",
+                title="No breaches on XposedOrNot",
+                status=ScanStatus.NOT_FOUND, severity=Severity.INFO,
+            )]
+        hits: list[Hit] = []
+        for b in breaches:
+            classes = (b.get("xposed_data") or "").split(";")
+            sev = Severity.HIGH
+            if any("password" in c.lower() for c in classes):
+                sev = Severity.CRITICAL
+            name = b.get("breach") or "?"
+            hits.append(Hit(
+                source="xposedornot", category="breach",
+                title=f"Breach: {name}",
+                url=f"https://xposedornot.com/xposed/#{name.lower()}",
+                status=ScanStatus.FOUND, severity=sev,
+                summary=f"{b.get('xposed_date','?')}: "
+                        f"{(b.get('details') or '')[:150]}",
+                data=b,
+            ))
+        return hits
+
+
+@register
 class DisposableEmailScanner(Scanner):
     """Flag the domain as a known disposable / throwaway mail provider."""
     name = "disposable_email"
