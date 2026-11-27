@@ -342,6 +342,12 @@ if _MAIGRET_AVAILABLE:
                 timeout=10,
                 no_progressbar=True,
                 max_connections=30,
+                # aiodns (maigret's default 'async' resolver) reads
+                # /etc/resolv.conf directly and fails on Termux/Android,
+                # firing a "Could not contact DNS servers" warning for
+                # every site. 'threaded' routes through getaddrinfo,
+                # which uses Android's bionic resolver and works there.
+                dns_resolver="threaded",
             )
 
             hits: list[Hit] = []
