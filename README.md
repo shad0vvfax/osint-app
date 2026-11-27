@@ -108,6 +108,17 @@ from the phone.
 
 Build & run; pick a scan type from the home grid, enter a target, tap Scan.
 
+## Running tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
+
+CI runs these plus an Android `assembleDebug` on every push and PR
+(`.github/workflows/ci.yml`).
+
 ## Adding a new scanner
 
 1. Create `backend/app/scanners/my_scanner.py`:

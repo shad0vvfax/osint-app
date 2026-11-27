@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
 from app.scanners.base import Scanner, register
 
+log = logging.getLogger(__name__)
+
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{2,32}$")
 
 # A curated set of high-signal sites. Each entry describes how to tell if a
@@ -23,14 +26,58 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{2,32}$")
 # the same pattern maigret extends. Ship as JSON so non-dev users can edit it.
 SITES_FILE = Path(__file__).parent / "sites.json"
 
+_VALID_CHECKS = {"status", "body_absent", "body_present"}
 
-def _load_sites() -> list[dict]:
-    if not SITES_FILE.exists():
-        return _DEFAULT_SITES
+
+def _validate_site(entry: object) -> dict | None:
+    """Return the entry if it's a well-formed site spec, else None."""
+    if not isinstance(entry, dict):
+        return None
+    for key in ("name", "url", "check", "value"):
+        if key not in entry:
+            return None
+    if not isinstance(entry["name"], str) or not entry["name"]:
+        return None
+    if not isinstance(entry["url"], str) or "{u}" not in entry["url"]:
+        return None
+    if entry["check"] not in _VALID_CHECKS:
+        return None
+    if entry["check"] == "status" and not isinstance(entry["value"], int):
+        return None
+    if entry["check"] in ("body_absent", "body_present") and not isinstance(entry["value"], str):
+        return None
+    return entry
+
+
+def _load_sites(path: Path | None = None) -> list[dict]:
+    """Load site specs from `path` (or SITES_FILE), falling back to defaults.
+
+    Malformed JSON or entries are logged and skipped. If the file exists but
+    yields zero valid entries, the defaults are used.
+    """
+    site_path = path or SITES_FILE
+    if not site_path.exists():
+        return list(_DEFAULT_SITES)
     try:
-        return json.loads(SITES_FILE.read_text())
-    except Exception:
-        return _DEFAULT_SITES
+        raw = json.loads(site_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        log.warning("sites.json unreadable (%s); using built-in defaults", e)
+        return list(_DEFAULT_SITES)
+    if not isinstance(raw, list):
+        log.warning("sites.json must be a JSON array; using built-in defaults")
+        return list(_DEFAULT_SITES)
+    valid: list[dict] = []
+    for idx, entry in enumerate(raw):
+        v = _validate_site(entry)
+        if v is None:
+            log.warning("sites.json entry #%d rejected (bad shape)", idx)
+            continue
+        valid.append(v)
+    if not valid:
+        log.warning("sites.json had no valid entries; using built-in defaults")
+        return list(_DEFAULT_SITES)
+    log.info("loaded %d sites from %s", len(valid), site_path)
+    return valid
 
 
 _DEFAULT_SITES = [

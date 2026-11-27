@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = [
+    # Pydantic v2 still emits these from datetime.utcnow() usage on 3.12+.
+    "ignore::DeprecationWarning",
+]
