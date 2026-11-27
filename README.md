@@ -55,14 +55,22 @@ backup (opted out in `data_extraction_rules.xml`).
 
 | Target       | What runs                                                                                     |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, Hunter.io*, HaveIBeenPwned*                  |
-| **Username** | ~40 social/dev platforms (GitHub, Reddit, Instagram, TikTok, Mastodon, Keybase, Lichess, …)   |
+| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, disposable-provider check, Hunter.io*, HaveIBeenPwned* |
+| **Username** | ~40 social/dev platforms (GitHub, Reddit, Instagram, TikTok, Mastodon, Keybase, Lichess, …); deep scan adds ~500 more via maigret† |
 | **Phone**    | libphonenumber (region/carrier/type/timezone), numverify*, WhatsApp/Signal invite link checks |
 | **Password** | HIBP Pwned Passwords (k-anonymity — cleartext never leaves the backend)                       |
-| **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, crt.sh subdomain enumeration                                   |
-| **IP**       | ip-api (geo + ASN), Shodan*                                                                   |
+| **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, crt.sh + HackerTarget subdomain enumeration                    |
+| **IP**       | ip-api (geo + ASN), ISC/DShield reputation, Shodan*                                            |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
+`†` = requires `pip install -r requirements-deep.txt` on the backend.
+
+## Deep scan
+
+Tick **Deep scan** on the Scan screen (currently only wired for Username)
+to include slower, broader scanners in the run. On the API this is the
+`deep: true` field on the POST body; without it, deep-only scanners are
+skipped so a quick scan stays quick.
 
 ## Backend setup
 

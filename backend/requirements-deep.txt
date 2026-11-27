@@ -1,0 +1,9 @@
+# Optional dependencies for deep scans. Install on top of requirements.txt:
+#
+#   pip install -r requirements.txt -r requirements-deep.txt
+#
+# maigret extends the username scanner with ~3000 sites. It pulls a lot of
+# transitive deps (lxml, networkx, curl-cffi, Flask, …), so the baseline
+# backend keeps it optional — scans without deep=true still work fully
+# without this file installed.
+maigret==0.6.7

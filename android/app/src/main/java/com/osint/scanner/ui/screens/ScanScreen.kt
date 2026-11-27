@@ -40,13 +40,14 @@ fun ScanScreen(
         ScanType.entries.firstOrNull { it.id == typeId } ?: ScanType.EMAIL
     }
     var target by rememberSaveable { mutableStateOf(prefilledTarget.orEmpty()) }
+    var deep by rememberSaveable { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val isWatched by vm.isWatched.collectAsState()
 
     LaunchedEffect(type.id, target) { vm.setTarget(type.id, target) }
     LaunchedEffect(Unit) {
         if (autoRun && !prefilledTarget.isNullOrBlank()) {
-            vm.run(type.id, prefilledTarget)
+            vm.run(type.id, prefilledTarget, deep)
         }
     }
 
@@ -106,15 +107,38 @@ fun ScanScreen(
                 )
             }
 
+            if (type.supportsDeep) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Checkbox(checked = deep, onCheckedChange = { deep = it })
+                    Column(Modifier.weight(1f)) {
+                        Text("Deep scan", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            deepHint(type),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
             Button(
-                onClick = { vm.run(type.id, target) },
+                onClick = { vm.run(type.id, target, deep) },
                 enabled = target.isNotBlank() && state !is ScanUiState.Loading,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Search, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (state is ScanUiState.Loading) "Scanning…" else "Scan")
+                Text(when {
+                    state is ScanUiState.Loading && deep -> "Deep scanning…"
+                    state is ScanUiState.Loading -> "Scanning…"
+                    deep -> "Deep scan"
+                    else -> "Scan"
+                })
             }
 
             Spacer(Modifier.height(16.dp))
@@ -132,12 +156,12 @@ fun ScanScreen(
 private fun HintText(type: ScanType) {
     Text(
         when (type) {
-            ScanType.EMAIL -> "Checks registration on ~120 sites, breaches, Gravatar, and mail-domain security records."
-            ScanType.USERNAME -> "Searches ~40 social and dev platforms for a matching profile."
+            ScanType.EMAIL -> "Registration on ~120 sites, breaches, Gravatar, mail-domain DNS + disposable-provider check."
+            ScanType.USERNAME -> "Searches ~40 social/dev platforms. Deep scan adds ~500 more via maigret."
             ScanType.PHONE -> "Parses number, resolves region/carrier, and lists messenger invite links."
             ScanType.PASSWORD -> "Checks the password against Have I Been Pwned using k-anonymity."
-            ScanType.DOMAIN -> "WHOIS, DNS records, certificate transparency subdomains."
-            ScanType.IP -> "Geolocation, ASN, and (if key is set) Shodan exposure."
+            ScanType.DOMAIN -> "WHOIS, DNS records, crt.sh + HackerTarget subdomain enumeration."
+            ScanType.IP -> "Geolocation, ASN, ISC/DShield reputation, and (if key is set) Shodan exposure."
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
@@ -226,4 +250,14 @@ private fun severityWeight(s: Severity): Int = when (s) {
     Severity.medium -> 3
     Severity.low -> 2
     Severity.info -> 1
+}
+
+/** Which scan types currently have at least one deep-only scanner on the backend. */
+private val ScanType.supportsDeep: Boolean
+    get() = this == ScanType.USERNAME
+
+private fun deepHint(t: ScanType): String = when (t) {
+    ScanType.USERNAME ->
+        "Also searches ~500 more sites via maigret. Slower (up to 3 min)."
+    else -> "Runs slower, broader scanners."
 }

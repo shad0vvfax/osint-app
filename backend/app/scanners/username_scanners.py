@@ -2,6 +2,9 @@
 
 The heavy lifter is a bundled list of sites in Sherlock-style — we hit them
 ourselves rather than shelling out, so we can run them inside FastAPI.
+
+A `maigret`-backed deep-scan scanner is also registered when the optional
+`maigret` package is installed (see requirements-deep.txt).
 """
 from __future__ import annotations
 
@@ -170,3 +173,83 @@ class ProfileSearchScanner(Scanner):
 
         results = await asyncio.gather(*[_check(s) for s in sites])
         return [h for h in results if h]
+
+
+# ---------------------------------------------------------------------------
+# Maigret — deep scan (optional)
+#
+# Maigret extends Sherlock with ~3000 sites. It is heavy (pulls lxml, networkx,
+# curl-cffi, Flask, etc.), so we install it separately via
+# `pip install -r requirements-deep.txt` and skip the scanner at import time
+# when it isn't there. Marked deep_only so a normal scan stays fast.
+# ---------------------------------------------------------------------------
+
+try:
+    import maigret as _maigret
+    from maigret.sites import MaigretDatabase as _MaigretDatabase
+    _MAIGRET_AVAILABLE = True
+except ImportError:
+    _MAIGRET_AVAILABLE = False
+
+
+_MAIGRET_DB = None
+
+
+def _maigret_db():
+    global _MAIGRET_DB
+    if _MAIGRET_DB is None:
+        data_path = Path(_maigret.__file__).parent / "resources" / "data.json"
+        _MAIGRET_DB = _MaigretDatabase().load_from_file(str(data_path))
+    return _MAIGRET_DB
+
+
+if _MAIGRET_AVAILABLE:
+
+    @register
+    class MaigretScanner(Scanner):
+        """Maigret — thousands of sites. Opt-in via deep scan."""
+        name = "maigret"
+        target_type = "username"
+        timeout = 180.0
+        deep_only = True
+
+        async def run(self, target: str, _: httpx.AsyncClient) -> list[Hit]:
+            if not USERNAME_RE.match(target):
+                return []
+            try:
+                db = _maigret_db()
+            except Exception as e:  # noqa: BLE001
+                log.warning("maigret db load failed: %s", e)
+                return []
+            # Cap the site list so the scan finishes in reasonable time on
+            # a Termux/Pi backend. Users wanting the full ~3000 can bump this.
+            sites = db.ranked_sites_dict(top=500, disabled=False)
+
+            results = await _maigret.search(
+                username=target,
+                site_dict=sites,
+                logger=log,
+                timeout=10,
+                no_progressbar=True,
+                max_connections=30,
+            )
+
+            hits: list[Hit] = []
+            for site_name, sr in results.items():
+                status = sr.get("status") if isinstance(sr, dict) else None
+                if status is None or not status.is_found():
+                    continue
+                url = sr.get("url_user") if isinstance(sr, dict) else None
+                site = sr.get("site") if isinstance(sr, dict) else None
+                tags = list(getattr(site, "tags", []) or [])
+                hits.append(Hit(
+                    source=f"maigret:{site_name}",
+                    category="social_profile",
+                    title=f"Profile on {site_name}",
+                    url=url,
+                    status=ScanStatus.FOUND,
+                    severity=Severity.LOW,
+                    summary=f"Username {target!r} present (via maigret)",
+                    data={"tags": tags},
+                ))
+            return hits

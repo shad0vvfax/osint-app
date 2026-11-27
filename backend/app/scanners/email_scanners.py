@@ -27,6 +27,22 @@ def _valid(email: str) -> bool:
     return bool(EMAIL_RE.match(email))
 
 
+# Small built-in list of widely-used disposable/temp mail providers. Not
+# exhaustive (no list ever is) but catches the common ones with no network
+# round-trip. Users can extend via the DISPOSABLE_DOMAINS env override if
+# we add one later.
+_DISPOSABLE_DOMAINS: frozenset[str] = frozenset({
+    "10minutemail.com", "guerrillamail.com", "mailinator.com", "yopmail.com",
+    "tempmail.com", "temp-mail.org", "temp-mail.io", "throwawaymail.com",
+    "trashmail.com", "sharklasers.com", "getnada.com", "getairmail.com",
+    "mohmal.com", "maildrop.cc", "dispostable.com", "fakeinbox.com",
+    "emailondeck.com", "mintemail.com", "mytemp.email", "spambog.com",
+    "mailnesia.com", "mailcatch.com", "inboxbear.com", "moakt.com",
+    "tempail.com", "mail-temp.com", "fakemailgenerator.com", "trbvm.com",
+    "mail.tm", "spamgourmet.com",
+})
+
+
 @register
 class HoleheScanner(Scanner):
     """Wraps the holehe library to find sites where the email is registered."""
@@ -232,3 +248,25 @@ class HibpEmailScanner(Scanner):
                 data=b,
             ))
         return hits
+
+
+@register
+class DisposableEmailScanner(Scanner):
+    """Flag the domain as a known disposable / throwaway mail provider."""
+    name = "disposable_email"
+    target_type = "email"
+
+    async def run(self, target: str, _: httpx.AsyncClient) -> list[Hit]:
+        if not _valid(target):
+            return []
+        domain = target.split("@", 1)[1].strip().lower()
+        if domain not in _DISPOSABLE_DOMAINS:
+            return []
+        return [Hit(
+            source="disposable_email", category="email_quality",
+            title=f"{domain} is a disposable mail provider",
+            status=ScanStatus.FOUND, severity=Severity.MEDIUM,
+            summary="This address is probably throwaway; treat sign-ups and "
+                    "attribution with care.",
+            data={"domain": domain},
+        )]

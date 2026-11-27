@@ -33,7 +33,7 @@ data class ScanResult(
 )
 
 @Serializable
-data class ScanRequest(val target: String)
+data class ScanRequest(val target: String, val deep: Boolean = false)
 
 /** Target types the app supports. */
 enum class ScanType(val id: String, val label: String, val hint: String) {

@@ -26,6 +26,9 @@ class Scanner(abc.ABC):
     # If a scanner needs an API key we don't have, it's skipped at runtime.
     requires_keys: ClassVar[tuple[str, ...]] = ()
     timeout: ClassVar[float] = 15.0
+    # Opt-in: this scanner only runs when the request asks for a deep scan.
+    # Use for slow or noisy scanners (e.g. maigret's thousands of sites).
+    deep_only: ClassVar[bool] = False
 
     def is_available(self) -> bool:
         for key in self.requires_keys:

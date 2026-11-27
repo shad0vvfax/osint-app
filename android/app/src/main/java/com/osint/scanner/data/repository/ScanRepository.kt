@@ -8,8 +8,12 @@ import javax.inject.Singleton
 
 @Singleton
 class ScanRepository @Inject constructor(private val api: OsintApi) {
-    suspend fun scan(type: String, target: String): Result<ScanResult> = runCatching {
-        api.scan(type, ScanRequest(target))
+    suspend fun scan(
+        type: String,
+        target: String,
+        deep: Boolean = false,
+    ): Result<ScanResult> = runCatching {
+        api.scan(type, ScanRequest(target, deep))
     }
 
     suspend fun listScanners() = runCatching { api.types() }

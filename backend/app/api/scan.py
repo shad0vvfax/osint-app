@@ -18,12 +18,17 @@ router = APIRouter(dependencies=[Depends(require_token)])
 
 class ScanRequest(BaseModel):
     target: str = Field(..., min_length=1, max_length=256)
+    # Deep scan enables slower, broader scanners (e.g. maigret's 3000+ sites).
+    # Default off so a tap on the Scan button stays fast.
+    deep: bool = False
 
 
-async def _run_scan(target: str, scan_type: str) -> ScanResult:
+async def _run_scan(target: str, scan_type: str, deep: bool = False) -> ScanResult:
     scanners = registry.for_target(scan_type)
     if not scanners:
         raise HTTPException(400, f"unknown scan type: {scan_type}")
+
+    scanners = [s for s in scanners if deep or not s.deep_only]
 
     started = datetime.now(timezone.utc)
     async with httpx.AsyncClient(
@@ -52,34 +57,34 @@ async def _run_scan(target: str, scan_type: str) -> ScanResult:
 
 @router.post("/scan/email", response_model=ScanResult)
 async def scan_email(body: ScanRequest) -> ScanResult:
-    return await _run_scan(body.target.strip().lower(), "email")
+    return await _run_scan(body.target.strip().lower(), "email", body.deep)
 
 
 @router.post("/scan/username", response_model=ScanResult)
 async def scan_username(body: ScanRequest) -> ScanResult:
-    return await _run_scan(body.target.strip(), "username")
+    return await _run_scan(body.target.strip(), "username", body.deep)
 
 
 @router.post("/scan/phone", response_model=ScanResult)
 async def scan_phone(body: ScanRequest) -> ScanResult:
-    return await _run_scan(body.target.strip(), "phone")
+    return await _run_scan(body.target.strip(), "phone", body.deep)
 
 
 @router.post("/scan/password", response_model=ScanResult)
 async def scan_password(body: ScanRequest) -> ScanResult:
     # Password cleartext is hashed locally inside the scanner — the cleartext
     # never leaves the process. Still: warn users to use test values.
-    return await _run_scan(body.target, "password")
+    return await _run_scan(body.target, "password", body.deep)
 
 
 @router.post("/scan/domain", response_model=ScanResult)
 async def scan_domain(body: ScanRequest) -> ScanResult:
-    return await _run_scan(body.target.strip().lower(), "domain")
+    return await _run_scan(body.target.strip().lower(), "domain", body.deep)
 
 
 @router.post("/scan/ip", response_model=ScanResult)
 async def scan_ip(body: ScanRequest) -> ScanResult:
-    return await _run_scan(body.target.strip(), "ip")
+    return await _run_scan(body.target.strip(), "ip", body.deep)
 
 
 @router.get("/scan/types")
@@ -91,6 +96,7 @@ async def list_types() -> dict:
                 "name": s.name,
                 "available": s.is_available(),
                 "requires_keys": list(s.requires_keys),
+                "deep_only": s.deep_only,
             }
             for s in registry.for_target(t)
         ]

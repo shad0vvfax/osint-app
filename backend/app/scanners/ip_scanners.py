@@ -47,6 +47,65 @@ class IpApiScanner(Scanner):
 
 
 @register
+class IscSansScanner(Scanner):
+    """Internet Storm Center (SANS) — attack-reporter counts for an IP.
+
+    Free, no key. Returns the reporter/attack counts the ISC's DShield honeypot
+    network has seen for this IP, which is a cheap reputation signal.
+    """
+    name = "isc_sans"
+    target_type = "ip"
+    timeout = 15.0
+
+    async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
+        if not _valid_ip(target):
+            return []
+        r = await client.get(
+            f"https://isc.sans.edu/api/ip/{target}",
+            params={"json": ""},
+            headers={"User-Agent": settings.user_agent},
+        )
+        if r.status_code != 200:
+            return []
+        try:
+            data = r.json()
+        except Exception:
+            return []
+        ip_block = data.get("ip") or {}
+        if not ip_block:
+            return []
+        attacks = ip_block.get("attacks")
+        count = ip_block.get("count")
+        maxdate = ip_block.get("maxdate")
+        if not (attacks or count):
+            # ISC had no activity to report; emit a low-noise info hit so the
+            # user sees we actually checked.
+            return [Hit(
+                source="isc_sans", category="ip_reputation",
+                title=f"No ISC/DShield reports for {target}",
+                url=f"https://isc.sans.edu/ipinfo.html?ip={target}",
+                status=ScanStatus.NOT_FOUND, severity=Severity.INFO,
+                summary="Not flagged by the Internet Storm Center honeypot network.",
+                data=ip_block,
+            )]
+        # Any reports → medium; big numbers → high.
+        try:
+            n_attacks = int(attacks or 0)
+        except (TypeError, ValueError):
+            n_attacks = 0
+        severity = Severity.HIGH if n_attacks >= 1000 else Severity.MEDIUM
+        return [Hit(
+            source="isc_sans", category="ip_reputation",
+            title=f"ISC/DShield reports on {target}",
+            url=f"https://isc.sans.edu/ipinfo.html?ip={target}",
+            status=ScanStatus.FOUND, severity=severity,
+            summary=f"{attacks or 0} attack(s) / {count or 0} report(s); "
+                    f"last seen {maxdate or '?'}",
+            data=ip_block,
+        )]
+
+
+@register
 class ShodanScanner(Scanner):
     name = "shodan"
     target_type = "ip"

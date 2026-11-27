@@ -51,12 +51,12 @@ class ScanViewModel @Inject constructor(
         _watchKey.value = scanType to target
     }
 
-    fun run(type: String, target: String) {
+    fun run(type: String, target: String, deep: Boolean = false) {
         if (target.isBlank()) return
         val t = target.trim()
         _state.value = ScanUiState.Loading
         viewModelScope.launch {
-            scanRepo.scan(type, t)
+            scanRepo.scan(type, t, deep)
                 .onSuccess { result ->
                     _state.value = ScanUiState.Success(result)
                     runCatching { historyRepo.record(result) }

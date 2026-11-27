@@ -111,3 +111,49 @@ class CertTransparencyScanner(Scanner):
                     (f" (+{len(subdomains)-10} more)" if len(subdomains) > 10 else ""),
             data={"subdomains": sorted(subdomains)},
         )]
+
+
+@register
+class HackerTargetHostsearchScanner(Scanner):
+    """HackerTarget hostsearch — subdomains + resolved IPs.
+
+    Free, no key. Rate-limited to ~50/day per IP; we treat a 429/403 as
+    'no data' rather than an error.
+    """
+    name = "hackertarget_hostsearch"
+    target_type = "domain"
+    timeout = 20.0
+
+    async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
+        if not DOMAIN_RE.match(target):
+            return []
+        r = await client.get(
+            "https://api.hackertarget.com/hostsearch/",
+            params={"q": target},
+            headers={"User-Agent": settings.user_agent},
+        )
+        if r.status_code != 200:
+            return []
+        text = r.text.strip()
+        # HackerTarget signals "no data" / rate limit via a plain-text line.
+        if not text or "error" in text.lower() or "api count exceeded" in text.lower():
+            return []
+        hosts: dict[str, str] = {}
+        for line in text.splitlines():
+            name, _, ip = line.partition(",")
+            name = name.strip().lower()
+            ip = ip.strip()
+            if name and ip and name.endswith(target):
+                hosts[name] = ip
+        if not hosts:
+            return []
+        preview = ", ".join(sorted(hosts)[:10])
+        extra = f" (+{len(hosts)-10} more)" if len(hosts) > 10 else ""
+        return [Hit(
+            source="hackertarget", category="subdomains",
+            title=f"{len(hosts)} subdomains with resolved IPs",
+            url=f"https://hackertarget.com/find-dns-host-records/?q={target}",
+            status=ScanStatus.FOUND, severity=Severity.INFO,
+            summary=preview + extra,
+            data={"hosts": hosts},
+        )]
