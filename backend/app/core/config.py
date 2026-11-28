@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     leakcheck_api_key: str | None = None       # leakcheck.io
     shodan_api_key: str | None = None          # shodan.io (IP/host)
     steam_api_key: str | None = None           # steamcommunity.com/dev (username)
+    intelx_api_key: str | None = None          # intelx.io (multi-target leaks)
+    intelx_api_url: str = "https://free.intelx.io"  # paid tier: https://2.intelx.io
 
     # Network behavior
     request_timeout: float = 20.0

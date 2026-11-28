@@ -156,12 +156,12 @@ fun ScanScreen(
 private fun HintText(type: ScanType) {
     Text(
         when (type) {
-            ScanType.EMAIL -> "Registration on ~120 sites, breaches (HIBP + XposedOrNot), Gravatar, mail-domain DNS, disposable-provider check."
+            ScanType.EMAIL -> "Registration on ~120 sites, breaches (HIBP + XposedOrNot + IntelX), Gravatar, mail-domain DNS, disposable-provider check."
             ScanType.USERNAME -> "~40 social/dev platforms + Steam Web API (if key set). Deep scan adds ~500 more via maigret."
-            ScanType.PHONE -> "Parses number, resolves region/carrier, and lists messenger invite links."
+            ScanType.PHONE -> "Parses number, resolves region/carrier, lists messenger invite links, IntelX leaks (if key set)."
             ScanType.PASSWORD -> "HIBP breach check (k-anonymity) and local zxcvbn strength scoring."
-            ScanType.DOMAIN -> "WHOIS, DNS, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint."
-            ScanType.IP -> "Geolocation, ASN, reverse DNS, DNSBL, Tor-exit, ISC/DShield reputation, Shodan (if key set)."
+            ScanType.DOMAIN -> "WHOIS, DNS, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint, IntelX leaks."
+            ScanType.IP -> "Geolocation, ASN, reverse DNS, DNSBL, Tor-exit, ISC/DShield reputation, Shodan + IntelX (if keys set)."
             ScanType.NAME -> "Candidate profiles for the name on GitHub, ORCID, and Keybase. Noisy by nature."
         },
         style = MaterialTheme.typography.bodyMedium,
