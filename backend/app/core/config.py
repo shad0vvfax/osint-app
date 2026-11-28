@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     # missing (e.g. Termux on Android) or has no usable entries.
     dns_fallback_nameservers: str = "1.1.1.1,1.0.0.1,8.8.8.8,8.8.4.4"
 
+    # Logging. LOG_LEVEL applies to both stdout and the file handler.
+    # LOG_FILE unset = stdout only. LOG_FILE set = also write to that path
+    # with size-based rotation.
+    log_level: str = "INFO"
+    log_file: str | None = None
+    log_file_max_bytes: int = 5 * 1024 * 1024   # 5 MB per file
+    log_file_backup_count: int = 3              # keep 3 rotated files
+
     @property
     def user_agent(self) -> str:
         return f"osint-scanner/{self.api_version} (+security-research)"

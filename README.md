@@ -115,6 +115,20 @@ curl -s -H "Authorization: Bearer $API_TOKEN" \
      http://localhost:8000/api/v1/scan/email | jq .
 ```
 
+### Logging
+
+By default the backend logs to stdout (same stream `uvicorn` uses). To also
+write to a file with size rotation, set in `.env`:
+
+```properties
+LOG_LEVEL=INFO           # DEBUG | INFO | WARNING | ERROR
+LOG_FILE=~/osint.log     # omit for stdout-only
+LOG_FILE_MAX_BYTES=5242880
+LOG_FILE_BACKUP_COUNT=3
+```
+
+The file handler doesn't replace stdout — both are written in parallel.
+
 ## Android setup
 
 Open `android/` in Android Studio (Koala or newer). Copy

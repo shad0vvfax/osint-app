@@ -1,8 +1,6 @@
 """OSINT Scanner API — FastAPI entry point."""
 from __future__ import annotations
 
-import logging
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -11,12 +9,10 @@ from slowapi.util import get_remote_address
 
 from app.api.scan import router as scan_router
 from app.core.config import settings
+from app.core.logging import configure_logging
 from app.scanners import registry  # noqa: F401 — imports register scanners
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
+configure_logging()
 
 limiter = Limiter(key_func=get_remote_address,
                   default_limits=[f"{settings.rate_limit_per_minute}/minute"])
