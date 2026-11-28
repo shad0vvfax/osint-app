@@ -61,6 +61,7 @@ backup (opted out in `data_extraction_rules.xml`).
 | **Password** | HIBP Pwned Passwords (k-anonymity) + local zxcvbn strength scoring                             |
 | **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint |
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan* |
+| **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.

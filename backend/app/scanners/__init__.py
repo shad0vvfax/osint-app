@@ -6,5 +6,6 @@ from app.scanners import phone_scanners  # noqa: F401
 from app.scanners import breach_scanners  # noqa: F401
 from app.scanners import domain_scanners  # noqa: F401
 from app.scanners import ip_scanners  # noqa: F401
+from app.scanners import name_scanners  # noqa: F401
 
 __all__ = ["Scanner", "registry"]

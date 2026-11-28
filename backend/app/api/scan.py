@@ -87,6 +87,11 @@ async def scan_ip(body: ScanRequest) -> ScanResult:
     return await _run_scan(body.target.strip(), "ip", body.deep)
 
 
+@router.post("/scan/name", response_model=ScanResult)
+async def scan_name(body: ScanRequest) -> ScanResult:
+    return await _run_scan(body.target.strip(), "name", body.deep)
+
+
 @router.get("/scan/types")
 async def list_types() -> dict:
     out = {}

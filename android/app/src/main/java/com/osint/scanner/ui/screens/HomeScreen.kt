@@ -112,6 +112,7 @@ private fun iconFor(type: ScanType): ImageVector = when (type) {
     ScanType.PASSWORD -> Icons.Outlined.Lock
     ScanType.DOMAIN   -> Icons.Outlined.Public
     ScanType.IP       -> Icons.Outlined.Dns
+    ScanType.NAME     -> Icons.Outlined.Badge
 }
 
 @Composable
