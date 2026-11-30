@@ -19,20 +19,20 @@ import javax.inject.Singleton
 @Singleton
 class ScanResultsRepository @Inject constructor(
     private val store: DataStore<StoredScanResults>,
+    private val settings: SettingsRepository,
 ) {
-    companion object { const val MAX_HITS = 200 }
-
     fun get(id: String): Flow<ScanResult?> =
         store.data.map { it.entries[id] }
 
     suspend fun save(id: String, result: ScanResult) {
-        val trimmed = if (result.hits.size > MAX_HITS) {
+        val cap = settings.current().resultsMaxHits.coerceAtLeast(1)
+        val trimmed = if (result.hits.size > cap) {
             // Keep the most-interesting hits first (same ordering the
             // results view uses) so the cap doesn't silently drop the
             // critical rows users actually care about.
             val top = result.hits
                 .sortedByDescending { severityWeight(it.severity) }
-                .take(MAX_HITS)
+                .take(cap)
             result.copy(hits = top)
         } else {
             result

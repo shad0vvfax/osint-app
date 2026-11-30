@@ -332,8 +332,10 @@ if _MAIGRET_AVAILABLE:
                 log.warning("maigret db load failed: %s", e)
                 return []
             # Cap the site list so the scan finishes in reasonable time on
-            # a Termux/Pi backend. Users wanting the full ~3000 can bump this.
-            sites = db.ranked_sites_dict(top=500, disabled=False)
+            # Termux/Pi hardware. Configurable via MAIGRET_TOP_SITES in .env.
+            sites = db.ranked_sites_dict(
+                top=settings.maigret_top_sites, disabled=False,
+            )
 
             results = await _maigret.search(
                 username=target,

@@ -29,9 +29,9 @@ class SettingsViewModel @Inject constructor(
 
     val status: StateFlow<ConnectionStatus> = connection.state
 
-    fun save(apiBaseUrl: String, apiToken: String) {
+    fun save(apiBaseUrl: String, apiToken: String, resultsMaxHits: Int) {
         viewModelScope.launch {
-            repo.update(apiBaseUrl, apiToken)
+            repo.update(apiBaseUrl, apiToken, resultsMaxHits)
             // Fresh config, so any previous OK/Failed is stale. Re-probe.
             connection.markStale()
             connection.check()

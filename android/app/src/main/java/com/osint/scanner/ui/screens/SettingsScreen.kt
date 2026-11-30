@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.osint.scanner.BuildConfig
 import com.osint.scanner.data.repository.ConnectionStatus
+import com.osint.scanner.data.repository.SettingsRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,9 +36,15 @@ fun SettingsScreen(
 
     var urlDraft by remember(stored.apiBaseUrl) { mutableStateOf(stored.apiBaseUrl) }
     var tokenDraft by remember(stored.apiToken) { mutableStateOf(stored.apiToken) }
+    var hitsDraft by remember(stored.resultsMaxHits) {
+        mutableStateOf(if (stored.resultsMaxHits > 0) stored.resultsMaxHits.toString() else "")
+    }
     var tokenVisible by remember { mutableStateOf(false) }
 
-    val dirty = urlDraft != stored.apiBaseUrl || tokenDraft != stored.apiToken
+    val hitsDraftInt = hitsDraft.toIntOrNull() ?: 0
+    val dirty = urlDraft != stored.apiBaseUrl ||
+        tokenDraft != stored.apiToken ||
+        hitsDraftInt != stored.resultsMaxHits
 
     Scaffold(
         topBar = {
@@ -102,7 +109,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Button(
-                    onClick = { vm.save(urlDraft, tokenDraft) },
+                    onClick = { vm.save(urlDraft, tokenDraft, hitsDraftInt) },
                     enabled = dirty,
                     modifier = Modifier.weight(1f),
                 ) { Text("Save") }
@@ -119,19 +126,56 @@ fun SettingsScreen(
             Spacer(Modifier.height(4.dp))
             HorizontalDivider()
 
+            Text("Storage", style = MaterialTheme.typography.titleMedium)
+
+            OutlinedTextField(
+                value = hitsDraft,
+                onValueChange = { new ->
+                    // Allow blank (= use default) or digits only.
+                    if (new.isEmpty() || new.all { it.isDigit() }) hitsDraft = new
+                },
+                label = { Text("History details: max hits per scan") },
+                placeholder = { Text(SettingsRepository.DEFAULT_RESULTS_MAX_HITS.toString()) },
+                supportingText = {
+                    Text(
+                        "Blank = default (${SettingsRepository.DEFAULT_RESULTS_MAX_HITS}). " +
+                            "Range ${SettingsRepository.MIN_RESULTS_MAX_HITS}–" +
+                            "${SettingsRepository.MAX_RESULTS_MAX_HITS}. " +
+                            "Lower if storage is tight; raise for big deep scans."
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(4.dp))
+            HorizontalDivider()
+
             Text("Currently in effect", style = MaterialTheme.typography.titleSmall)
             Text(
                 "URL: ${effective.apiBaseUrl.ifBlank { "(none)" }}",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
+            val tokenDisplay = when {
+                effective.apiToken.isBlank() -> "(none)"
+                tokenVisible -> effective.apiToken
+                else -> "•".repeat(effective.apiToken.length.coerceAtMost(32))
+            }
             Text(
-                "Token: ${if (effective.apiToken.isBlank()) "(none)" else "•".repeat(8)}",
+                "Token: $tokenDisplay",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
             Text(
-                "Build-time defaults are used when a field is blank.",
+                "Max hits stored per scan: ${effective.resultsMaxHits}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                "Build-time defaults are used when a field is blank. The eye " +
+                    "icon on the token field above reveals the real value here too.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             )
