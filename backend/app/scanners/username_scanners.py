@@ -85,13 +85,15 @@ def _load_sites(path: Path | None = None) -> list[dict]:
     return valid
 
 
-# Last-ditch fallback. The real list is in sites.json and is loaded at
-# scan time. Keep this short, stable, and hit only well-known endpoints
-# — this is what runs when a deployment has lost its sites.json.
+# Last-ditch fallback: the five biggest consumer social-media sites.
+# The real list is in sites.json and is loaded at scan time; this is only
+# what runs when a deployment has lost its sites.json.
 _DEFAULT_SITES = [
-    {"name": "GitHub",         "url": "https://github.com/{u}",          "check": "status", "value": 200},
-    {"name": "Reddit",         "url": "https://www.reddit.com/user/{u}/about.json", "check": "status", "value": 200},
-    {"name": "Mastodon.social","url": "https://mastodon.social/@{u}",    "check": "status", "value": 200},
+    {"name": "Instagram", "url": "https://www.instagram.com/{u}/",             "check": "status", "value": 200},
+    {"name": "Twitter/X", "url": "https://x.com/{u}",                          "check": "status", "value": 200},
+    {"name": "Reddit",    "url": "https://www.reddit.com/user/{u}/about.json", "check": "status", "value": 200},
+    {"name": "TikTok",    "url": "https://www.tiktok.com/@{u}",                "check": "status", "value": 200},
+    {"name": "YouTube",   "url": "https://www.youtube.com/@{u}",               "check": "status", "value": 200},
 ]
 
 
