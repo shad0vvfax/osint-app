@@ -4,8 +4,9 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 /**
- * One past scan. We summarize — storing the full hit list would blow up the
- * store; the user can always re-run the scan to see details again.
+ * Summary of one past scan, kept small. The full `ScanResult` (capped at
+ * `ScanResultsRepository.MAX_HITS` hits) lives in a separate store keyed
+ * by this entry's `id` — see `ScanResultsRepository`.
  */
 @Serializable
 data class HistoryEntry(

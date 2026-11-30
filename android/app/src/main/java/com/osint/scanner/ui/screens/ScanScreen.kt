@@ -1,8 +1,6 @@
 package com.osint.scanner.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -14,16 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.osint.scanner.data.models.Hit
 import com.osint.scanner.data.models.ScanType
-import com.osint.scanner.data.models.Severity
-import com.osint.scanner.ui.components.SeverityChip
+import com.osint.scanner.ui.components.ResultList
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,82 +169,6 @@ private fun ErrorBanner(message: String) {
         containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Text("Scan failed: $message", modifier = Modifier.padding(12.dp))
     }
-}
-
-@Composable
-private fun ResultList(hits: List<Hit>, errors: List<String>) {
-    val sortedHits = remember(hits) {
-        hits.sortedByDescending { severityWeight(it.severity) }
-    }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Text(
-                "${sortedHits.size} result${if (sortedHits.size == 1) "" else "s"}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        items(sortedHits) { hit -> HitCard(hit) }
-        if (errors.isNotEmpty()) {
-            item {
-                Text(
-                    "Scanner notes:",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-            items(errors) { e ->
-                Text("• $e",
-                     style = MaterialTheme.typography.bodySmall,
-                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun HitCard(hit: Hit) {
-    val uri = LocalUriHandler.current
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { hit.url?.let { runCatching { uri.openUri(it) } } },
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    hit.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                SeverityChip(hit.severity)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "${hit.source} • ${hit.category}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
-            hit.summary?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium)
-            }
-            hit.url?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(it,
-                     style = MaterialTheme.typography.bodySmall,
-                     color = MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-}
-
-private fun severityWeight(s: Severity): Int = when (s) {
-    Severity.critical -> 5
-    Severity.high -> 4
-    Severity.medium -> 3
-    Severity.low -> 2
-    Severity.info -> 1
 }
 
 /** Which scan types currently have at least one deep-only scanner on the backend. */

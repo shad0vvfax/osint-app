@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.osint.scanner.ui.screens.HistoryScreen
 import com.osint.scanner.ui.screens.HomeScreen
+import com.osint.scanner.ui.screens.ScanDetailsScreen
 import com.osint.scanner.ui.screens.ScanScreen
 import com.osint.scanner.ui.screens.SettingsScreen
 import com.osint.scanner.ui.screens.WatchlistScreen
@@ -84,9 +85,23 @@ fun AppRoot() {
                 SettingsScreen(onBack = { nav.popBackStack() })
             }
             composable(Tab.History.route) {
-                HistoryScreen(onReplay = { typeId, target ->
-                    nav.navigate("scan/$typeId?target=${Uri.encode(target)}&auto=true")
-                })
+                HistoryScreen(
+                    onOpenDetails = { id -> nav.navigate("details/$id") },
+                    onReplay = { typeId, target ->
+                        nav.navigate("scan/$typeId?target=${Uri.encode(target)}&auto=true")
+                    },
+                )
+            }
+            composable(
+                route = "details/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) {
+                ScanDetailsScreen(
+                    onBack = { nav.popBackStack() },
+                    onReplay = { typeId, target ->
+                        nav.navigate("scan/$typeId?target=${Uri.encode(target)}&auto=true")
+                    },
+                )
             }
             composable(Tab.Watchlist.route) {
                 WatchlistScreen(onOpen = { typeId, target ->

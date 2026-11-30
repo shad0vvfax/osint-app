@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.*
@@ -26,6 +27,7 @@ import com.osint.scanner.ui.components.relativeTime
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
+    onOpenDetails: (historyId: String) -> Unit,
     onReplay: (typeId: String, target: String) -> Unit,
     vm: HistoryViewModel = hiltViewModel(),
 ) {
@@ -99,7 +101,8 @@ fun HistoryScreen(
                 items(entries, key = { it.id }) { e ->
                     HistoryRow(
                         entry = e,
-                        onClick = { onReplay(e.scanType, e.target) },
+                        onClick = { onOpenDetails(e.id) },
+                        onReplay = { onReplay(e.scanType, e.target) },
                         onDelete = { vm.delete(e.id) },
                     )
                 }
@@ -123,7 +126,12 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryRow(
+    entry: HistoryEntry,
+    onClick: () -> Unit,
+    onReplay: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val typeLabel = ScanType.entries.firstOrNull { it.id == entry.scanType }?.label ?: entry.scanType
     ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -154,6 +162,9 @@ private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit, onDelete: () ->
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     )
                 }
+            }
+            IconButton(onClick = onReplay) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Re-run scan")
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Outlined.Close, contentDescription = "Delete entry")

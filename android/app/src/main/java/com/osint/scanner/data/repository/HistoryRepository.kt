@@ -13,6 +13,7 @@ import javax.inject.Singleton
 @Singleton
 class HistoryRepository @Inject constructor(
     private val store: DataStore<HistoryList>,
+    private val resultsRepo: ScanResultsRepository,
 ) {
     companion object { const val MAX_ENTRIES = 500 }
 
@@ -36,18 +37,23 @@ class HistoryRepository @Inject constructor(
             errorCount = result.errors.size,
             topSources = sources,
         )
-        store.updateData { current ->
+        val kept = store.updateData { current ->
             val next = (listOf(entry) + current.entries).take(MAX_ENTRIES)
             current.copy(entries = next)
         }
+        resultsRepo.save(entry.id, result)
+        // If MAX_ENTRIES evicted anything, drop the matching stored results.
+        resultsRepo.retainOnly(kept.entries.map { it.id }.toSet())
     }
 
     suspend fun remove(id: String) {
         store.updateData { it.copy(entries = it.entries.filterNot { e -> e.id == id }) }
+        resultsRepo.delete(id)
     }
 
     suspend fun clear() {
         store.updateData { HistoryList() }
+        resultsRepo.clear()
     }
 }
 

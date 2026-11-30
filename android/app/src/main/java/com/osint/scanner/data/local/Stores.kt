@@ -7,6 +7,7 @@ import androidx.datastore.core.Serializer
 import androidx.datastore.dataStore
 import com.osint.scanner.data.models.AppSettings
 import com.osint.scanner.data.models.HistoryList
+import com.osint.scanner.data.models.StoredScanResults
 import com.osint.scanner.data.models.WatchlistList
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -45,6 +46,19 @@ object WatchlistSerializer : Serializer<WatchlistList> {
     }
 }
 
+object ScanResultsSerializer : Serializer<StoredScanResults> {
+    override val defaultValue = StoredScanResults()
+    override suspend fun readFrom(input: InputStream): StoredScanResults = try {
+        json.decodeFromString(StoredScanResults.serializer(),
+            input.readBytes().decodeToString().ifEmpty { "{}" })
+    } catch (e: SerializationException) {
+        throw CorruptionException("results.json corrupted", e)
+    }
+    override suspend fun writeTo(t: StoredScanResults, output: OutputStream) {
+        output.write(json.encodeToString(StoredScanResults.serializer(), t).encodeToByteArray())
+    }
+}
+
 object SettingsSerializer : Serializer<AppSettings> {
     override val defaultValue = AppSettings()
     override suspend fun readFrom(input: InputStream): AppSettings = try {
@@ -67,6 +81,11 @@ val Context.historyDataStore: DataStore<HistoryList> by dataStore(
 val Context.watchlistDataStore: DataStore<WatchlistList> by dataStore(
     fileName = "watchlist.json",
     serializer = WatchlistSerializer,
+)
+
+val Context.scanResultsDataStore: DataStore<StoredScanResults> by dataStore(
+    fileName = "results.json",
+    serializer = ScanResultsSerializer,
 )
 
 val Context.settingsDataStore: DataStore<AppSettings> by dataStore(
