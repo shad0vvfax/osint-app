@@ -30,11 +30,13 @@ behind Tailscale. The app talks to it with a bearer token.
 
 ## App features
 
-**Scan** — six target types, severity-sorted results, tap a row to open the source.
+**Scan** — seven target types, severity-sorted results, tap a row to open the source.
 
 **History** — every scan is auto-saved locally (DataStore, newest-first, capped
-at 500). Tap a row to re-run the same scan. Swipe-style ✕ to delete one or
-"🗑" in the top bar to clear the lot. Nothing leaves the device.
+at 500). Tap a row to open a read-only **Scan details** view of the full hits
+(capped per entry, configurable in Settings → Storage; default 200). The
+Refresh icon on the row re-runs the scan; the ✕ icon deletes it. "🗑" in the
+top bar clears everything. Nothing leaves the device.
 
 **Watchlist** — star a target from any scan screen to add it. The Watchlist
 tab shows last-known hit count + highest severity per entry, with a per-row
@@ -44,12 +46,15 @@ Re-scans update both the watchlist entry and the history.
 **Export CSV** — the ⬇ button in the History or Watchlist top bar opens the
 system Save-File picker (Storage Access Framework); pick any location
 (Downloads, Google Drive, a USB stick, …) and the current list is written
-there as RFC-4180 CSV with UTC ISO-8601 timestamps. Nothing uploaded on your
-behalf — the file goes exactly where you point it.
+there as RFC-4180 CSV with UTC ISO-8601 timestamps. History exports are
+long-format: one row per hit with scan metadata repeated, plus a row per
+scanner note; filter by `hit_source` or group by `scan_id` in a spreadsheet.
+Nothing uploaded on your behalf — the file goes exactly where you point it.
 
-Storage: two typed, file-backed `DataStore<T>` instances serialized as JSON
-(`history.json`, `watchlist.json`) in the app's private storage. No cloud
-backup (opted out in `data_extraction_rules.xml`).
+Storage: four typed, file-backed `DataStore<T>` instances serialized as JSON
+in the app's private storage — `history.json` (summaries), `results.json`
+(full hits per scan), `watchlist.json`, and `settings.json`. No cloud backup
+(opted out in `data_extraction_rules.xml`).
 
 ## Scan types
 
@@ -180,7 +185,7 @@ CI runs these plus an Android `assembleDebug` on every push and PR
    @register
    class MyScanner(Scanner):
        name = "myscanner"
-       target_type = "email"           # or username/phone/domain/ip/password
+       target_type = "email"           # or username/phone/domain/ip/password/name
 
        async def run(self, target, client):
            # ... call APIs, return list[Hit]
