@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import com.osint.scanner.data.models.ScanResult
 import com.osint.scanner.data.models.StoredScanResults
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,6 +24,9 @@ class ScanResultsRepository @Inject constructor(
 ) {
     fun get(id: String): Flow<ScanResult?> =
         store.data.map { it.entries[id] }
+
+    /** One-shot snapshot — used by CSV export to repeat per-hit rows. */
+    suspend fun snapshot(): Map<String, ScanResult> = store.data.first().entries
 
     suspend fun save(id: String, result: ScanResult) {
         val cap = settings.current().resultsMaxHits.coerceAtLeast(1)

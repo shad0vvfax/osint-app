@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.osint.scanner.data.export.historyToCsv
 import com.osint.scanner.data.models.HistoryEntry
 import com.osint.scanner.data.repository.HistoryRepository
+import com.osint.scanner.data.repository.ScanResultsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ sealed interface ExportEvent {
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     private val repo: HistoryRepository,
+    private val resultsRepo: ScanResultsRepository,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -39,13 +41,19 @@ class HistoryViewModel @Inject constructor(
     fun delete(id: String) = viewModelScope.launch { repo.remove(id) }
     fun clearAll() = viewModelScope.launch { repo.clear() }
 
-    /** Writes the current (snapshotted) history list to [uri] as CSV. */
+    /**
+     * Writes the current history list to [uri] as a row-per-hit CSV,
+     * including the full stored results for each scan.
+     */
     fun exportToCsv(uri: Uri, filename: String) {
         val snapshot = entries.value
         viewModelScope.launch {
             val result = runCatching {
+                // Load stored results on the main-safe IO path too, so a big
+                // results.json doesn't jank the UI thread.
+                val stored = withContext(Dispatchers.IO) { resultsRepo.snapshot() }
                 withContext(Dispatchers.IO) {
-                    val csv = historyToCsv(snapshot)
+                    val csv = historyToCsv(snapshot, stored)
                     appContext.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(csv.encodeToByteArray())
                         out.flush()
