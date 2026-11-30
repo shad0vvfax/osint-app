@@ -195,9 +195,11 @@ CI runs these plus an Android `assembleDebug` on every push and PR
 
 2. Import it in `backend/app/scanners/__init__.py`. Done — the registry picks it up.
 
-To add sites to the username search without writing code, drop a
-`sites.json` file next to `username_scanners.py` with entries shaped like the
-defaults in that file.
+To add sites to the username search without writing code, edit
+`backend/app/scanners/sites.json` — that's the canonical list the scanner
+loads at scan time. Each entry is `{"name", "url" (with `{u}` placeholder),
+"check" ("status" | "body_absent" | "body_present"), "value"}`. A minimal
+built-in fallback kicks in only if the file is missing or wholly invalid.
 
 ## Legal & ethical note
 

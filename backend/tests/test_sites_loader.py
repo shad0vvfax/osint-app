@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.scanners.username_scanners import (
+    SITES_FILE,
     _DEFAULT_SITES,
     _load_sites,
     _validate_site,
@@ -88,9 +89,19 @@ def test_validate_rejects_malformed(entry: object) -> None:
 
 
 def test_defaults_are_internally_valid() -> None:
-    """Sanity: every built-in site passes validation."""
+    """Sanity: every built-in fallback site passes validation."""
     for s in _DEFAULT_SITES:
         assert _validate_site(s) is s, s["name"]
+
+
+def test_shipped_sites_json_loads_and_validates() -> None:
+    """The canonical sites.json beside the scanner must parse and have
+    every entry pass validation — this guards against hand-edited breakage."""
+    assert SITES_FILE.exists(), "sites.json should ship next to the scanner"
+    sites = _load_sites(SITES_FILE)
+    assert len(sites) >= 10, "shipped sites.json should have the full default list"
+    for s in sites:
+        assert _validate_site(s) is s, s.get("name")
 
 
 @pytest.mark.parametrize("good", ["alice", "bob_42", "u.ser-name", "AB"])

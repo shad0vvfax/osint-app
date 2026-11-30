@@ -24,9 +24,11 @@ log = logging.getLogger(__name__)
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{2,32}$")
 
-# A curated set of high-signal sites. Each entry describes how to tell if a
-# username exists on that site. This is the same pattern Sherlock uses and
-# the same pattern maigret extends. Ship as JSON so non-dev users can edit it.
+# The canonical site list lives in `sites.json` next to this file. Users
+# can edit it without touching Python. `_DEFAULT_SITES` is only a last-ditch
+# fallback (if the JSON is missing or wholly invalid) so the scanner still
+# returns *something*. Each entry describes how to tell if a username exists
+# on that site — the same shape Sherlock / maigret use.
 SITES_FILE = Path(__file__).parent / "sites.json"
 
 _VALID_CHECKS = {"status", "body_absent", "body_present"}
@@ -83,48 +85,13 @@ def _load_sites(path: Path | None = None) -> list[dict]:
     return valid
 
 
+# Last-ditch fallback. The real list is in sites.json and is loaded at
+# scan time. Keep this short, stable, and hit only well-known endpoints
+# — this is what runs when a deployment has lost its sites.json.
 _DEFAULT_SITES = [
-    # name, url template, detection method, detection value
-    {"name": "GitHub",      "url": "https://github.com/{u}",                     "check": "status", "value": 200},
-    {"name": "GitLab",      "url": "https://gitlab.com/{u}",                     "check": "status", "value": 200},
-    {"name": "Reddit",      "url": "https://www.reddit.com/user/{u}/about.json", "check": "status", "value": 200},
-    {"name": "Instagram",   "url": "https://www.instagram.com/{u}/",             "check": "status", "value": 200},
-    {"name": "Twitter/X",   "url": "https://x.com/{u}",                          "check": "status", "value": 200},
-    {"name": "TikTok",      "url": "https://www.tiktok.com/@{u}",                "check": "status", "value": 200},
-    {"name": "YouTube",     "url": "https://www.youtube.com/@{u}",               "check": "status", "value": 200},
-    {"name": "Twitch",      "url": "https://www.twitch.tv/{u}",                  "check": "status", "value": 200},
-    {"name": "Steam",       "url": "https://steamcommunity.com/id/{u}",          "check": "body_absent", "value": "The specified profile could not be found"},
-    {"name": "Medium",      "url": "https://medium.com/@{u}",                    "check": "status", "value": 200},
-    {"name": "DevTo",       "url": "https://dev.to/{u}",                         "check": "status", "value": 200},
-    {"name": "StackOverflow","url": "https://stackoverflow.com/users/{u}",       "check": "status", "value": 200},
-    {"name": "Keybase",     "url": "https://keybase.io/{u}",                     "check": "status", "value": 200},
-    {"name": "Pinterest",   "url": "https://www.pinterest.com/{u}/",             "check": "status", "value": 200},
-    {"name": "Vimeo",       "url": "https://vimeo.com/{u}",                      "check": "status", "value": 200},
-    {"name": "SoundCloud",  "url": "https://soundcloud.com/{u}",                 "check": "status", "value": 200},
-    {"name": "Spotify",     "url": "https://open.spotify.com/user/{u}",          "check": "status", "value": 200},
-    {"name": "HackerNews",  "url": "https://news.ycombinator.com/user?id={u}",   "check": "body_absent", "value": "No such user."},
-    {"name": "Lobsters",    "url": "https://lobste.rs/u/{u}",                    "check": "status", "value": 200},
-    {"name": "Codeberg",    "url": "https://codeberg.org/{u}",                   "check": "status", "value": 200},
-    {"name": "Bitbucket",   "url": "https://bitbucket.org/{u}/",                 "check": "status", "value": 200},
-    {"name": "Replit",      "url": "https://replit.com/@{u}",                    "check": "status", "value": 200},
-    {"name": "Kaggle",      "url": "https://www.kaggle.com/{u}",                 "check": "status", "value": 200},
-    {"name": "AboutMe",     "url": "https://about.me/{u}",                       "check": "status", "value": 200},
-    {"name": "Flickr",      "url": "https://www.flickr.com/people/{u}",          "check": "status", "value": 200},
-    {"name": "Mastodon.social","url":"https://mastodon.social/@{u}",             "check": "status", "value": 200},
-    {"name": "Bluesky",     "url": "https://bsky.app/profile/{u}.bsky.social",   "check": "status", "value": 200},
-    {"name": "Telegram",    "url": "https://t.me/{u}",                           "check": "body_absent", "value": "If you have Telegram"},
-    {"name": "Buymeacoffee","url": "https://www.buymeacoffee.com/{u}",           "check": "status", "value": 200},
-    {"name": "Patreon",     "url": "https://www.patreon.com/{u}",                "check": "status", "value": 200},
-    {"name": "Trello",      "url": "https://trello.com/{u}",                     "check": "status", "value": 200},
-    {"name": "Behance",     "url": "https://www.behance.net/{u}",                "check": "status", "value": 200},
-    {"name": "Dribbble",    "url": "https://dribbble.com/{u}",                   "check": "status", "value": 200},
-    {"name": "Fiverr",      "url": "https://www.fiverr.com/{u}",                 "check": "status", "value": 200},
-    {"name": "Wikipedia",   "url": "https://en.wikipedia.org/wiki/User:{u}",     "check": "status", "value": 200},
-    {"name": "ProductHunt", "url": "https://www.producthunt.com/@{u}",           "check": "status", "value": 200},
-    {"name": "AngelList",   "url": "https://angel.co/u/{u}",                     "check": "status", "value": 200},
-    {"name": "Chess.com",   "url": "https://www.chess.com/member/{u}",           "check": "status", "value": 200},
-    {"name": "Lichess",     "url": "https://lichess.org/@/{u}",                  "check": "status", "value": 200},
-    {"name": "Last.fm",     "url": "https://www.last.fm/user/{u}",               "check": "status", "value": 200},
+    {"name": "GitHub",         "url": "https://github.com/{u}",          "check": "status", "value": 200},
+    {"name": "Reddit",         "url": "https://www.reddit.com/user/{u}/about.json", "check": "status", "value": 200},
+    {"name": "Mastodon.social","url": "https://mastodon.social/@{u}",    "check": "status", "value": 200},
 ]
 
 
