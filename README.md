@@ -109,6 +109,9 @@ Or with Docker:
 ```bash
 cd backend
 docker build -t osint-scanner .
+# For deep scan (maigret), pass --build-arg DEEP=true. Larger image,
+# installs libxml2/libxslt/libcurl dev headers + the maigret stack.
+# docker build --build-arg DEEP=true -t osint-scanner:deep .
 docker run --rm -p 8000:8000 --env-file .env osint-scanner
 ```
 
