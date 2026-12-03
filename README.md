@@ -175,7 +175,11 @@ pytest
 ```
 
 CI runs these plus an Android `assembleDebug` on every push and PR
-(`.github/workflows/ci.yml`).
+(`.github/workflows/ci.yml`). The built debug APK is uploaded as a
+workflow artifact (`osint-scanner-debug-<sha>`) — open the run on GitHub
+Actions, scroll to **Artifacts**, and download it to sideload on a
+device. Retention is 14 days. The artifact is unsigned debug; for a
+release build you still need to sign locally.
 
 ## Adding a new scanner
 
