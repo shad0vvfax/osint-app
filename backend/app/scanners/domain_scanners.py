@@ -1,10 +1,13 @@
 """Domain-oriented scanners: WHOIS, DNS, cert transparency, tech stack hints."""
 from __future__ import annotations
 
+import logging
 import re
 
 import httpx
 import whois
+
+log = logging.getLogger(__name__)
 
 from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
@@ -84,11 +87,25 @@ class CertTransparencyScanner(Scanner):
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
         if not DOMAIN_RE.match(target):
             return []
-        r = await client.get(
-            "https://crt.sh/",
-            params={"q": f"%.{target}", "output": "json"},
-            headers={"User-Agent": settings.user_agent},
-        )
+        # crt.sh is routinely slow and drops connections. Treat transport
+        # errors as "temporarily unreachable" rather than letting them bubble
+        # up to safe_run, which logs the whole traceback to the user's log
+        # view.
+        try:
+            r = await client.get(
+                "https://crt.sh/",
+                params={"q": f"%.{target}", "output": "json"},
+                headers={"User-Agent": settings.user_agent},
+            )
+        except httpx.HTTPError as e:
+            log.warning("crt.sh unreachable: %s", e.__class__.__name__)
+            return [Hit(
+                source="crt.sh", category="subdomains",
+                title="crt.sh unreachable",
+                url=f"https://crt.sh/?q=%25.{target}",
+                status=ScanStatus.ERROR, severity=Severity.INFO,
+                summary="Certificate Transparency service dropped the connection; try again later.",
+            )]
         if r.status_code != 200:
             return []
         try:
