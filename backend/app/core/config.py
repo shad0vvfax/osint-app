@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # the big reverse-image engines (Google Lens, Yandex, TinEye, Bing).
     # Both choices are keyless. `none` disables upload entirely — the
     # image stays on your server and only local EXIF parsing runs.
-    image_host: str = "catbox"          # catbox | 0x0 | none
+    image_host: str = "0x0"             # catbox | 0x0 | none
     image_max_bytes: int = 8 * 1024 * 1024  # 8 MB — rejected before upload
 
     # Maigret (deep username scan) — how many top-ranked sites to probe.

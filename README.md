@@ -79,14 +79,16 @@ The Image tile picks a photo from your phone and sends it to the backend
 backend. For the reverse-search launchers to work, the engines
 (Google/Yandex/TinEye/Bing) need a public URL they can fetch, so by
 default the backend uploads your image to a keyless public host —
-**catbox.moe**, falling back to **0x0.st** — and returns that URL as the
-scan target so History and CSV export treat it like any other target.
+**0x0.st**, falling back to **catbox.moe** — and returns that URL as
+the scan target so History and CSV export treat it like any other
+target.
 
-Set `IMAGE_HOST=none` in the backend's `.env` to disable upload entirely:
-only EXIF runs then, and nothing leaves your server. Switch to
-`IMAGE_HOST=0x0` to prefer 0x0.st (72h retention) over catbox
-(permanent-until-takedown). The upload is capped at 8 MB
-(`IMAGE_MAX_BYTES`).
+Set `IMAGE_HOST=none` in the backend's `.env` to disable upload
+entirely: only EXIF runs then, and nothing leaves your server. Switch
+to `IMAGE_HOST=catbox` to prefer catbox.moe (permanent until takedown)
+over 0x0.st (72h retention, typically reachable from more regions
+including Yandex's Russian infrastructure). The upload is capped at 8
+MB (`IMAGE_MAX_BYTES`).
 
 ## Deep scan
 
