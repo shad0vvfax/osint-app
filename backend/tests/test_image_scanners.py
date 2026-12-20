@@ -96,6 +96,35 @@ def test_image_scanner_info_reflects_host_setting(monkeypatch: pytest.MonkeyPatc
     assert all(i["available"] for i in info)
 
 
+def test_detect_image_extension_reads_magic_bytes() -> None:
+    detect = image_scanners._detect_image_extension
+    assert detect(b"\xff\xd8\xff\xe0" + b"\x00" * 20) == ".jpg"
+    assert detect(b"\x89PNG\r\n\x1a\n" + b"\x00" * 20) == ".png"
+    assert detect(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == ".webp"
+    assert detect(b"GIF89a" + b"\x00" * 10) == ".gif"
+    heic = b"\x00\x00\x00\x20ftypheic" + b"\x00" * 10
+    assert detect(heic) == ".heic"
+
+
+def test_detect_image_extension_falls_back_to_content_type() -> None:
+    assert image_scanners._detect_image_extension(b"xx", "image/png") == ".png"
+    assert image_scanners._detect_image_extension(b"xx", "IMAGE/JPEG") == ".jpg"
+    # Unknown content-type and unrecognizable bytes default to .jpg.
+    assert image_scanners._detect_image_extension(b"xx", None) == ".jpg"
+
+
+def test_ensure_extension_leaves_well_formed_names_alone() -> None:
+    assert image_scanners._ensure_extension("photo.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 10) \
+        == "photo.png"
+
+
+def test_ensure_extension_appends_when_missing() -> None:
+    assert image_scanners._ensure_extension("12345", b"\xff\xd8\xff\xe0" + b"\x00" * 20) \
+        == "12345.jpg"
+    assert image_scanners._ensure_extension("noext.", b"\x89PNG\r\n\x1a\n" + b"\x00" * 10) \
+        == "noext.png"
+
+
 async def test_run_image_scan_with_host_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "image_host", "none")
     data = _tiny_jpeg_with_gps()

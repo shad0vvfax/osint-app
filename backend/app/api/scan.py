@@ -112,7 +112,7 @@ async def scan_image(file: UploadFile = File(...)) -> ScanResult:
             f"({settings.image_max_bytes})",
         )
     filename = file.filename or "image.jpg"
-    return await run_image_scan(data, filename)
+    return await run_image_scan(data, filename, file.content_type)
 
 
 @router.get("/scan/types")

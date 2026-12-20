@@ -100,6 +100,54 @@ _UPLOADERS = {
 }
 
 
+def _detect_image_extension(data: bytes, content_type: str | None = None) -> str:
+    """Return the file extension that matches the actual image bytes.
+
+    catbox/uguu preserve the filename's extension in the returned URL,
+    and a few reverse-image engines (TinEye especially) key off the
+    trailing .jpg/.png to even try fetching, so we always want *some*
+    plausible extension on the hosted URL. Magic bytes are checked
+    first since the client's MediaStore filename is usually the row id
+    with no extension, and the declared content-type can be wrong on
+    Android (HEIC photos reported as image/jpeg).
+    """
+    if len(data) >= 12:
+        if data[:3] == b"\xff\xd8\xff":
+            return ".jpg"
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            return ".png"
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return ".webp"
+        if data[:6] in (b"GIF87a", b"GIF89a"):
+            return ".gif"
+        # HEIC/HEIF: 'ftyp' box at offset 4, brand at offset 8.
+        if data[4:8] == b"ftyp" and data[8:12] in (
+            b"heic", b"heix", b"hevc", b"heim", b"heis", b"hevm", b"hevs", b"mif1",
+        ):
+            return ".heic"
+        if data[:4] == b"BM":
+            return ".bmp"
+    by_ct = {
+        "image/jpeg": ".jpg",
+        "image/jpg": ".jpg",
+        "image/png": ".png",
+        "image/webp": ".webp",
+        "image/gif": ".gif",
+        "image/heic": ".heic",
+        "image/heif": ".heic",
+        "image/bmp": ".bmp",
+    }
+    return by_ct.get((content_type or "").lower(), ".jpg")
+
+
+def _ensure_extension(filename: str, data: bytes, content_type: str | None = None) -> str:
+    """Append a magic-byte-derived extension to filename if it lacks one."""
+    base = filename.rsplit("/", 1)[-1]
+    if "." in base and not base.endswith("."):
+        return filename
+    return filename.rstrip(".") + _detect_image_extension(data, content_type)
+
+
 async def _host_image(
     client: httpx.AsyncClient, data: bytes, filename: str,
 ) -> tuple[str | None, str | None, list[str]]:
@@ -252,7 +300,11 @@ def _launcher_hits(hosted_url: str) -> list[Hit]:
     ]
 
 
-async def run_image_scan(data: bytes, filename: str = "image.jpg") -> ScanResult:
+async def run_image_scan(
+    data: bytes,
+    filename: str = "image.jpg",
+    content_type: str | None = None,
+) -> ScanResult:
     """Full image pipeline: upload + EXIF + reverse-search launchers.
 
     `target` in the response is set to the hosted URL (so history / CSV
@@ -264,6 +316,11 @@ async def run_image_scan(data: bytes, filename: str = "image.jpg") -> ScanResult
     errors: list[str] = []
     hosted_url: str | None = None
     host_name: str | None = None
+
+    # Pin a real extension on the filename so the hosted URL ends in e.g.
+    # .jpg — reverse-image engines need it. Android's MediaStore URIs
+    # usually give us a numeric row-id with no extension.
+    filename = _ensure_extension(filename, data, content_type)
 
     async with httpx.AsyncClient(timeout=settings.request_timeout, follow_redirects=True) as client:
         hosted_url, host_name, upload_errors = await _host_image(client, data, filename)
