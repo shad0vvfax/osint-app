@@ -34,8 +34,16 @@ fun SettingsScreen(
     val effective by vm.effective.collectAsState()
     val status by vm.status.collectAsState()
 
-    var urlDraft by remember(stored.apiBaseUrl) { mutableStateOf(stored.apiBaseUrl) }
-    var tokenDraft by remember(stored.apiToken) { mutableStateOf(stored.apiToken) }
+    // Seed the drafts from the EFFECTIVE values — so on a fresh install
+    // the fields already show the auto-detected URL + the BuildConfig
+    // token fallback, and Save turns those defaults into persisted stored
+    // values in one tap instead of needing the user to type them first.
+    var urlDraft by remember(stored.apiBaseUrl, effective.apiBaseUrl) {
+        mutableStateOf(stored.apiBaseUrl.ifBlank { effective.apiBaseUrl })
+    }
+    var tokenDraft by remember(stored.apiToken, effective.apiToken) {
+        mutableStateOf(stored.apiToken.ifBlank { effective.apiToken })
+    }
     var hitsDraft by remember(stored.resultsMaxHits) {
         mutableStateOf(if (stored.resultsMaxHits > 0) stored.resultsMaxHits.toString() else "")
     }

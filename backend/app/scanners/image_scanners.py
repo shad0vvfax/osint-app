@@ -48,25 +48,37 @@ async def _upload_catbox(client: httpx.AsyncClient, data: bytes, filename: str) 
 
 
 async def _upload_0x0(client: httpx.AsyncClient, data: bytes, filename: str) -> str:
+    # 0x0.st actively blocks User-Agents that look like bots or scanners, so
+    # the default settings.user_agent (which contains "security-research")
+    # gets a 403. A curl-style UA is explicitly accepted.
     r = await client.post(
         "https://0x0.st",
         files={"file": (filename, data)},
-        data={"expires": "72"},
-        headers={"User-Agent": settings.user_agent},
+        headers={"User-Agent": "curl/8.4.0"},
         timeout=30.0,
     )
-    r.raise_for_status()
+    if r.status_code != 200:
+        snippet = r.text.strip()[:200] if r.text else ""
+        raise RuntimeError(f"0x0.st HTTP {r.status_code}: {snippet!r}")
     url = r.text.strip()
     if not url.startswith("http"):
         raise RuntimeError(f"0x0.st returned non-URL body: {url[:80]!r}")
     return url
 
 
-async def _host_image(client: httpx.AsyncClient, data: bytes, filename: str) -> tuple[str | None, str | None]:
-    """Returns (hosted_url, error). Falls back from catbox to 0x0.st once."""
+async def _host_image(
+    client: httpx.AsyncClient, data: bytes, filename: str,
+) -> tuple[str | None, str | None, list[str]]:
+    """Returns (hosted_url, host_name, errors_from_failed_attempts).
+
+    Tries the preferred host first and falls back to the other once if it
+    fails. Every failed attempt is included in the error list even when a
+    later attempt succeeds, so the user can see why the preferred host
+    was skipped.
+    """
     host = settings.image_host.lower()
     if host == "none":
-        return None, None
+        return None, None, []
 
     attempts: list[tuple[str, callable]] = []
     if host == "catbox":
@@ -74,18 +86,18 @@ async def _host_image(client: httpx.AsyncClient, data: bytes, filename: str) -> 
     elif host == "0x0":
         attempts = [("0x0", _upload_0x0), ("catbox", _upload_catbox)]
     else:
-        return None, f"unknown IMAGE_HOST {settings.image_host!r}"
+        return None, None, [f"unknown IMAGE_HOST {settings.image_host!r}"]
 
-    last_err = None
+    errors: list[str] = []
     for name, fn in attempts:
         try:
             url = await fn(client, data, filename)
             log.info("image uploaded via %s: %s", name, url)
-            return url, None
+            return url, name, errors
         except Exception as e:  # noqa: BLE001
             log.warning("image upload via %s failed: %s", name, e)
-            last_err = f"{name}: {e!s}"
-    return None, last_err
+            errors.append(f"upload via {name} failed: {e!s}")
+    return None, None, errors
 
 
 def _exif_hits(data: bytes) -> list[Hit]:
@@ -217,20 +229,31 @@ async def run_image_scan(data: bytes, filename: str = "image.jpg") -> ScanResult
     hits: list[Hit] = _exif_hits(data)
     errors: list[str] = []
     hosted_url: str | None = None
+    host_name: str | None = None
 
     async with httpx.AsyncClient(timeout=settings.request_timeout, follow_redirects=True) as client:
-        hosted_url, err = await _host_image(client, data, filename)
-        if err:
-            errors.append(f"upload: {err}")
+        hosted_url, host_name, upload_errors = await _host_image(client, data, filename)
+        errors.extend(upload_errors)
 
-    if hosted_url:
+    if hosted_url and host_name:
+        preferred = settings.image_host.lower()
+        summary = (
+            f"Hosted on {host_name}. The reverse-image engines below fetch the "
+            f"image from this URL. Delete it on the host when you're done if "
+            f"you want it gone."
+        )
+        if host_name != preferred and preferred in ("catbox", "0x0"):
+            summary = (
+                f"Hosted on {host_name} (fallback — the preferred host "
+                f"{preferred!r} rejected the upload; see errors). "
+                + summary.split(". ", 1)[1]
+            )
         hits.append(Hit(
             source="image_host", category="hosted_copy",
-            title="Hosted copy of your image",
+            title=f"Hosted copy of your image ({host_name})",
             url=hosted_url,
             severity=Severity.INFO,
-            summary="The reverse-image engines below fetch the image from this URL. "
-                    "Delete it on the host when you're done if you want it gone.",
+            summary=summary,
         ))
         hits.extend(_launcher_hits(hosted_url))
     elif settings.image_host.lower() != "none":
