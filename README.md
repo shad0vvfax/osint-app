@@ -60,7 +60,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 
 | Target       | What runs                                                                                     |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, disposable-provider check, XposedOrNot breaches, Hunter.io*, HaveIBeenPwned*, IntelX* |
+| **Email**    | holehe (~120 sites), Gravatar, MX/SPF/DMARC DNS, disposable-provider check, XposedOrNot breaches, Hunter.io*, HaveIBeenPwned*, LeakCheck*, IntelX* |
 | **Username** | ~40 social/dev platforms (GitHub, Reddit, Instagram, TikTok, Mastodon, Keybase, Lichess, …), Steam Web API*; deep scan adds ~500 more via maigret† |
 | **Phone**    | libphonenumber (region/carrier/type/timezone), numverify*, WhatsApp/Signal invite link checks, IntelX* |
 | **Password** | HIBP Pwned Passwords (k-anonymity) + local zxcvbn strength scoring                             |
