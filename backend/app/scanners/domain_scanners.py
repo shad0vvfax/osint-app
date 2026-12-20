@@ -8,7 +8,7 @@ import whois
 
 from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
-from app.scanners._dns import make_resolver
+from app.scanners._dns import make_resolver, resolves_to_public_ip
 from app.scanners.base import Scanner, register
 
 DOMAIN_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.[A-Za-z]{2,})+$")
@@ -254,6 +254,21 @@ class TechFingerprintScanner(Scanner):
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
         if not DOMAIN_RE.match(target):
             return []
+        # SSRF guard: the only scanner that fetches arbitrary user-supplied
+        # URLs. A target like `internal.corp` or `127.0.0.1.nip.io` would
+        # otherwise make the backend probe whatever the name resolves to on
+        # its own network. Reject any name that resolves to a private /
+        # loopback / link-local / multicast / reserved / unspecified
+        # address (IPv4 or IPv6).
+        ok, bad = await resolves_to_public_ip(target)
+        if not ok:
+            why = f"non-public address {bad}" if bad else "no resolvable records"
+            return [Hit(
+                source=self.name, category="refused",
+                title=f"Refused to fetch {target}",
+                status=ScanStatus.ERROR, severity=Severity.INFO,
+                summary=f"SSRF guard: {why}",
+            )]
         try:
             r = await client.get(
                 f"https://{target}",
