@@ -5,13 +5,14 @@ import asyncio
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.core.models import ScanResult
 from app.core.security import require_token
 from app.scanners.base import registry
+from app.scanners.image_scanners import image_scanner_info, run_image_scan
 
 router = APIRouter(dependencies=[Depends(require_token)])
 
@@ -92,6 +93,28 @@ async def scan_name(body: ScanRequest) -> ScanResult:
     return await _run_scan(body.target.strip(), "name", body.deep)
 
 
+@router.post("/scan/image", response_model=ScanResult)
+async def scan_image(file: UploadFile = File(...)) -> ScanResult:
+    """Reverse-image search + EXIF.
+
+    Multipart upload because the payload is binary. The bytes are
+    optionally forwarded to a keyless public host (catbox / 0x0.st,
+    configurable via IMAGE_HOST) so Google Lens, Yandex, TinEye and Bing
+    can fetch them; EXIF is always parsed server-side.
+    """
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "empty file")
+    if len(data) > settings.image_max_bytes:
+        raise HTTPException(
+            413,
+            f"image too large: {len(data)} bytes > IMAGE_MAX_BYTES "
+            f"({settings.image_max_bytes})",
+        )
+    filename = file.filename or "image.jpg"
+    return await run_image_scan(data, filename)
+
+
 @router.get("/scan/types")
 async def list_types() -> dict:
     out = {}
@@ -105,4 +128,5 @@ async def list_types() -> dict:
             }
             for s in registry.for_target(t)
         ]
+    out["image"] = image_scanner_info()
     return out

@@ -1,3 +1,7 @@
 -r requirements.txt
 pytest==8.3.3
 pytest-asyncio==0.24.0
+# Only used by test_image_scanners to synthesize an EXIF fixture. The
+# tests skip gracefully if these aren't present, so they're dev-only.
+Pillow==11.0.0
+piexif==1.1.3

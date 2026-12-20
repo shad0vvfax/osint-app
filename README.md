@@ -67,9 +67,26 @@ in the app's private storage — `history.json` (summaries), `results.json`
 | **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint, IntelX* |
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan*, IntelX* |
 | **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
+| **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, TinEye, and Bing Visual Search. Keyless. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.
+
+## Image scan — privacy note
+
+The Image tile picks a photo from your phone and sends it to the backend
+(`POST /api/v1/scan/image`, multipart). EXIF is parsed locally on the
+backend. For the reverse-search launchers to work, the engines
+(Google/Yandex/TinEye/Bing) need a public URL they can fetch, so by
+default the backend uploads your image to a keyless public host —
+**catbox.moe**, falling back to **0x0.st** — and returns that URL as the
+scan target so History and CSV export treat it like any other target.
+
+Set `IMAGE_HOST=none` in the backend's `.env` to disable upload entirely:
+only EXIF runs then, and nothing leaves your server. Switch to
+`IMAGE_HOST=0x0` to prefer 0x0.st (72h retention) over catbox
+(permanent-until-takedown). The upload is capped at 8 MB
+(`IMAGE_MAX_BYTES`).
 
 ## Deep scan
 

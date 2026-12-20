@@ -157,6 +157,7 @@ private fun HintText(type: ScanType) {
             ScanType.DOMAIN -> "WHOIS, DNS, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint, IntelX leaks."
             ScanType.IP -> "Geolocation, ASN, reverse DNS, DNSBL, Tor-exit, ISC/DShield reputation, Shodan + IntelX (if keys set)."
             ScanType.NAME -> "Candidate profiles for the name on GitHub, ORCID, and Keybase. Noisy by nature."
+            ScanType.IMAGE -> ""  // routed to ImageScanScreen; never shown here.
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),

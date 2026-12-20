@@ -15,3 +15,4 @@ aiohttp>=3.12.14
 python-multipart==0.0.12
 slowapi==0.1.9
 zxcvbn==4.5.0
+exifread==3.0.0

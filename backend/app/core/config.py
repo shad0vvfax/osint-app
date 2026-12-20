@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     request_timeout: float = 20.0
     max_concurrent_scans: int = 20
 
+    # Image scan: public host used to make an uploaded image fetchable by
+    # the big reverse-image engines (Google Lens, Yandex, TinEye, Bing).
+    # Both choices are keyless. `none` disables upload entirely — the
+    # image stays on your server and only local EXIF parsing runs.
+    image_host: str = "catbox"          # catbox | 0x0 | none
+    image_max_bytes: int = 8 * 1024 * 1024  # 8 MB — rejected before upload
+
     # Maigret (deep username scan) — how many top-ranked sites to probe.
     # The full database has ~3000; keep this low on phones/Pi hardware,
     # bump it on a laptop or server.

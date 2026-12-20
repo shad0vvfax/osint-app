@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -22,12 +23,20 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.osint.scanner.data.models.ScanType
 import com.osint.scanner.ui.screens.HistoryScreen
 import com.osint.scanner.ui.screens.HomeScreen
+import com.osint.scanner.ui.screens.ImageScanScreen
 import com.osint.scanner.ui.screens.ScanDetailsScreen
 import com.osint.scanner.ui.screens.ScanScreen
 import com.osint.scanner.ui.screens.SettingsScreen
 import com.osint.scanner.ui.screens.WatchlistScreen
+
+private fun NavController.replay(typeId: String, target: String) {
+    val encoded = Uri.encode(target)
+    if (typeId == ScanType.IMAGE.id) navigate("image?target=$encoded")
+    else navigate("scan/$typeId?target=$encoded&auto=true")
+}
 
 private sealed class Tab(val route: String, val label: String,
                          val icon: androidx.compose.ui.graphics.vector.ImageVector) {
@@ -77,9 +86,26 @@ fun AppRoot() {
         ) {
             composable(Tab.Scan.route) {
                 HomeScreen(
-                    onScanTypeSelected = { type -> nav.navigate("scan/${type.id}") },
+                    onScanTypeSelected = { type ->
+                        if (type == ScanType.IMAGE) nav.navigate("image")
+                        else nav.navigate("scan/${type.id}")
+                    },
                     onOpenSettings = { nav.navigate("settings") },
                 )
+            }
+            composable("image") {
+                ImageScanScreen(onBack = { nav.popBackStack() })
+            }
+            composable(
+                route = "image?target={target}",
+                arguments = listOf(
+                    navArgument("target") {
+                        type = NavType.StringType; nullable = true; defaultValue = null
+                    },
+                ),
+            ) { backStack ->
+                val target = backStack.arguments?.getString("target")?.takeIf { it.isNotBlank() }
+                ImageScanScreen(onBack = { nav.popBackStack() }, prefilledTarget = target)
             }
             composable("settings") {
                 SettingsScreen(onBack = { nav.popBackStack() })
@@ -87,9 +113,7 @@ fun AppRoot() {
             composable(Tab.History.route) {
                 HistoryScreen(
                     onOpenDetails = { id -> nav.navigate("details/$id") },
-                    onReplay = { typeId, target ->
-                        nav.navigate("scan/$typeId?target=${Uri.encode(target)}&auto=true")
-                    },
+                    onReplay = { typeId, target -> nav.replay(typeId, target) },
                 )
             }
             composable(
@@ -98,15 +122,11 @@ fun AppRoot() {
             ) {
                 ScanDetailsScreen(
                     onBack = { nav.popBackStack() },
-                    onReplay = { typeId, target ->
-                        nav.navigate("scan/$typeId?target=${Uri.encode(target)}&auto=true")
-                    },
+                    onReplay = { typeId, target -> nav.replay(typeId, target) },
                 )
             }
             composable(Tab.Watchlist.route) {
-                WatchlistScreen(onOpen = { typeId, target ->
-                    nav.navigate("scan/$typeId?target=${Uri.encode(target)}&auto=true")
-                })
+                WatchlistScreen(onOpen = { typeId, target -> nav.replay(typeId, target) })
             }
 
             composable(
