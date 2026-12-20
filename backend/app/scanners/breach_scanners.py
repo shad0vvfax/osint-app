@@ -103,27 +103,87 @@ class ZxcvbnScanner(Scanner):
 
 @register
 class LeakCheckScanner(Scanner):
+    """LeakCheck breach lookup.
+
+    Tries the authed v2 endpoint first when LEAKCHECK_API_KEY is set
+    (richer per-breach metadata). Falls back to the keyless public
+    endpoint — https://leakcheck.io/api/public?check=… — whenever v2
+    isn't available: no key configured, or v2 refused with 401/403
+    (common when the key is on a plan tier without v2 access). The
+    public endpoint returns breach-source names + aggregate field
+    names and is rate-limited by LeakCheck to ~3 req/min, so we only
+    hit it when v2 is unavailable.
+    """
     name = "leakcheck"
     target_type = "email"
-    requires_keys = ("leakcheck_api_key",)
 
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
+        if settings.leakcheck_api_key:
+            hits = await self._v2(target, client)
+            if hits is not None:
+                return hits
+        return await self._public(target, client)
+
+    async def _v2(
+        self, target: str, client: httpx.AsyncClient,
+    ) -> list[Hit] | None:
+        """Returns None when v2 is unavailable (caller falls back)."""
         r = await client.get(
             "https://leakcheck.io/api/v2/query/" + target,
             headers={"X-API-Key": settings.leakcheck_api_key},
         )
+        if r.status_code in (401, 403):
+            return None
         if r.status_code != 200:
             return []
         data = r.json()
         if not data.get("success"):
             return []
-        hits = []
-        for src in data.get("result", []):
-            hits.append(Hit(
+        return [
+            Hit(
                 source="leakcheck", category="breach",
                 title=f"Leaked in {src.get('source', {}).get('name', '?')}",
                 status=ScanStatus.FOUND, severity=Severity.HIGH,
                 summary=f"Fields: {', '.join(src.get('fields', []))}",
                 data=src,
-            ))
-        return hits
+            )
+            for src in data.get("result", [])
+        ]
+
+    async def _public(
+        self, target: str, client: httpx.AsyncClient,
+    ) -> list[Hit]:
+        r = await client.get(
+            "https://leakcheck.io/api/public",
+            params={"check": target},
+        )
+        if r.status_code != 200:
+            return []
+        data = r.json()
+        if not data.get("success") or not data.get("found"):
+            return []
+        fields = ", ".join(data.get("fields") or []) or "unspecified"
+        sources = data.get("sources") or []
+        if not sources:
+            # No per-source breakdown on this tier; emit a single aggregate hit.
+            return [Hit(
+                source="leakcheck", category="breach",
+                title=f"Found in {data['found']} breach(es)",
+                status=ScanStatus.FOUND, severity=Severity.HIGH,
+                summary=f"Fields seen: {fields}",
+                data={"found": data["found"], "fields": data.get("fields", [])},
+            )]
+        return [
+            Hit(
+                source="leakcheck", category="breach",
+                title=f"Leaked in {src.get('name', '?')}",
+                url=None,
+                status=ScanStatus.FOUND, severity=Severity.HIGH,
+                summary=(
+                    f"Breach date {src['date']}. Fields seen: {fields}"
+                    if src.get("date") else f"Fields seen: {fields}"
+                ),
+                data=src,
+            )
+            for src in sources
+        ]
