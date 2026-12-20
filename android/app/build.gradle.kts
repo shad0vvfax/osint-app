@@ -14,7 +14,13 @@ val localProps = Properties().apply {
     if (f.exists()) load(f.inputStream())
 }
 val apiBaseUrl: String = (localProps["OSINT_API_BASE_URL"] as String?) ?: "http://10.0.2.2:8000/api/v1/"
-val apiToken: String = (localProps["OSINT_API_TOKEN"] as String?) ?: "change-me"
+// Keep this default in sync with backend/.env.example's API_TOKEN so a
+// fresh build on an unconfigured backend "just works" — the backend's
+// Settings.api_token default matches too. This is a well-known public
+// placeholder, not a secret; swap in a real token via local.properties
+// (OSINT_API_TOKEN) or the in-app Settings screen before exposing the
+// backend to anything beyond localhost.
+val apiToken: String = (localProps["OSINT_API_TOKEN"] as String?) ?: "change-me-to-a-long-random-string"
 
 android {
     namespace = "com.osint.scanner"
