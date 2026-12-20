@@ -93,10 +93,17 @@ async def _upload_uguu(client: httpx.AsyncClient, data: bytes, filename: str) ->
     return url
 
 
+# Insertion order is the fallback order: when the preferred host (`host`
+# in _host_image) refuses, the chain walks the rest in this sequence.
+# 0x0 is tried first in fallbacks because it's cheapest when it works;
+# uguu is deliberately ahead of catbox because catbox is content-
+# addressed (same bytes → same URL), so a catbox cache miss returns the
+# original cached URL even if the upload filename now carries the right
+# extension. uguu issues a fresh unique filename every upload.
 _UPLOADERS = {
-    "catbox": _upload_catbox,
     "0x0": _upload_0x0,
     "uguu": _upload_uguu,
+    "catbox": _upload_catbox,
 }
 
 
