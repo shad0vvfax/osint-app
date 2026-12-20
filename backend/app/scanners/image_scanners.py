@@ -30,9 +30,6 @@ from app.core.models import Hit, ScanResult, ScanStatus, Severity
 
 log = logging.getLogger(__name__)
 
-UPLOAD_HOSTS = ("catbox", "0x0", "uguu")
-
-
 async def _upload_catbox(client: httpx.AsyncClient, data: bytes, filename: str) -> str:
     r = await client.post(
         "https://catbox.moe/user/api.php",
@@ -66,6 +63,25 @@ async def _upload_0x0(client: httpx.AsyncClient, data: bytes, filename: str) -> 
     return url
 
 
+async def _upload_litterbox(client: httpx.AsyncClient, data: bytes, filename: str) -> str:
+    # Litterbox — catbox's temporary sibling. Same org and infra as catbox,
+    # so it's as reliable, but uploads get a fresh unique URL every time
+    # (no content-addressing), which sidesteps the "cached URL has no
+    # extension" trap you hit when a stale catbox URL resurfaces. Hosted
+    # at litter.catbox.moe with 1h / 12h / 24h / 72h retention tiers.
+    r = await client.post(
+        "https://litterbox.catbox.moe/resources/internals/api.php",
+        data={"reqtype": "fileupload", "time": "72h"},
+        files={"fileToUpload": (filename, data)},
+        timeout=30.0,
+    )
+    r.raise_for_status()
+    url = r.text.strip()
+    if not url.startswith("http"):
+        raise RuntimeError(f"litterbox returned non-URL body: {url[:80]!r}")
+    return url
+
+
 async def _upload_uguu(client: httpx.AsyncClient, data: bytes, filename: str) -> str:
     # uguu.se expects the file under the `files[]` form field (array name)
     # and returns a JSON envelope. 48h retention.
@@ -93,17 +109,27 @@ async def _upload_uguu(client: httpx.AsyncClient, data: bytes, filename: str) ->
     return url
 
 
+UPLOAD_HOSTS = ("catbox", "litterbox", "uguu", "0x0")
+
+
 # Insertion order is the fallback order: when the preferred host (`host`
 # in _host_image) refuses, the chain walks the rest in this sequence.
-# 0x0 is tried first in fallbacks because it's cheapest when it works;
-# uguu is deliberately ahead of catbox because catbox is content-
-# addressed (same bytes → same URL), so a catbox cache miss returns the
-# original cached URL even if the upload filename now carries the right
-# extension. uguu issues a fresh unique filename every upload.
+# Ordering rationale:
+# - catbox: most reliable host we've seen; content-addressed, so same
+#   bytes always resolve to the same URL (even one minted without an
+#   extension, which is why we pin extensions at upload time).
+# - litterbox: same org/infra as catbox, but every upload gets a fresh
+#   URL — a good second-line fallback that avoids catbox's cache
+#   returning a stale extensionless URL.
+# - uguu: independent host, 48h retention. Historically has DNS
+#   resolution flakiness on some networks (e.g. Termux on cellular).
+# - 0x0.st: currently refuses all uploads ("disabled because of AI
+#   botnet spam, no ETA"); kept in the list in case service returns.
 _UPLOADERS = {
-    "0x0": _upload_0x0,
-    "uguu": _upload_uguu,
     "catbox": _upload_catbox,
+    "litterbox": _upload_litterbox,
+    "uguu": _upload_uguu,
+    "0x0": _upload_0x0,
 }
 
 

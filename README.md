@@ -86,19 +86,21 @@ backend. For the reverse-search launchers to work, the engines
 (Google/Yandex/TinEye/Bing) need a public URL they can fetch, so by
 default the backend uploads your image to a keyless public host and
 returns that URL as the scan target so History and CSV export treat it
-like any other target. Three hosts are supported:
+like any other target. Four hosts are supported:
 
-| `IMAGE_HOST`  | Host           | Retention                      | Notes                                                         |
-| ------------- | -------------- | ------------------------------ | ------------------------------------------------------------- |
-| `catbox`      | catbox.moe     | permanent (until you remove)   | most reliable; URL reachable from everywhere                  |
-| `0x0`         | 0x0.st (default) | variable (longer for smaller) | frequently returns 503 under load — falls back automatically   |
-| `uguu`        | uguu.se        | 48 h                           | keyless, good uptime, smaller image size cap                  |
+| `IMAGE_HOST`  | Host                 | Retention    | Notes                                                                                  |
+| ------------- | -------------------- | ------------ | -------------------------------------------------------------------------------------- |
+| `catbox`      | catbox.moe (default) | permanent    | most reliable; content-addressed (same bytes → same URL)                               |
+| `litterbox`   | litter.catbox.moe    | 72 h         | same org/infra as catbox but a fresh URL each upload                                   |
+| `uguu`        | uguu.se              | 48 h         | independent; DNS flakiness reported on some cellular networks (e.g. Termux)            |
+| `0x0`         | 0x0.st               | variable     | **currently disabled** by the operator ("AI botnet spam, no ETA"); kept in case it returns |
 
-Whichever host you pick is tried first; the other two are the fallback
-chain if it refuses, and the returned `ScanResult.errors` list names
-which attempts failed and why. Set `IMAGE_HOST=none` to disable upload
-entirely: only local EXIF runs then, and the image never leaves your
-server. The upload is capped at 8 MB (`IMAGE_MAX_BYTES`).
+Whichever host you pick is tried first; the others form the fallback
+chain in the order above, and the returned `ScanResult.errors` list
+names which attempts failed and why (view them live from the **Logs**
+tab in the app). Set `IMAGE_HOST=none` to disable upload entirely:
+only local EXIF runs then, and the image never leaves your server. The
+upload is capped at 8 MB (`IMAGE_MAX_BYTES`).
 
 ## Deep scan
 

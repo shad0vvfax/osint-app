@@ -91,10 +91,12 @@ fun ImageScanScreen(
 
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "The image is forwarded to a public image host (catbox or 0x0.st, " +
-                        "configurable on the backend) so the reverse-search engines can fetch " +
-                        "it. EXIF is parsed locally on the backend. Nothing is uploaded on your " +
-                        "behalf if the backend sets IMAGE_HOST=none.",
+                    "The image is forwarded to a public image host (catbox / litterbox / " +
+                        "uguu / 0x0.st, configurable on the backend; the preferred host is " +
+                        "tried first and the others are the fallback chain) so the " +
+                        "reverse-search engines can fetch it. EXIF is parsed locally on the " +
+                        "backend. Nothing is uploaded on your behalf if the backend sets " +
+                        "IMAGE_HOST=none.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
