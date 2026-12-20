@@ -78,17 +78,21 @@ The Image tile picks a photo from your phone and sends it to the backend
 (`POST /api/v1/scan/image`, multipart). EXIF is parsed locally on the
 backend. For the reverse-search launchers to work, the engines
 (Google/Yandex/TinEye/Bing) need a public URL they can fetch, so by
-default the backend uploads your image to a keyless public host —
-**0x0.st**, falling back to **catbox.moe** — and returns that URL as
-the scan target so History and CSV export treat it like any other
-target.
+default the backend uploads your image to a keyless public host and
+returns that URL as the scan target so History and CSV export treat it
+like any other target. Three hosts are supported:
 
-Set `IMAGE_HOST=none` in the backend's `.env` to disable upload
-entirely: only EXIF runs then, and nothing leaves your server. Switch
-to `IMAGE_HOST=catbox` to prefer catbox.moe (permanent until takedown)
-over 0x0.st (72h retention, typically reachable from more regions
-including Yandex's Russian infrastructure). The upload is capped at 8
-MB (`IMAGE_MAX_BYTES`).
+| `IMAGE_HOST`  | Host           | Retention                      | Notes                                                         |
+| ------------- | -------------- | ------------------------------ | ------------------------------------------------------------- |
+| `catbox`      | catbox.moe     | permanent (until you remove)   | most reliable; URL reachable from everywhere                  |
+| `0x0`         | 0x0.st (default) | variable (longer for smaller) | frequently returns 503 under load — falls back automatically   |
+| `uguu`        | uguu.se        | 48 h                           | keyless, good uptime, smaller image size cap                  |
+
+Whichever host you pick is tried first; the other two are the fallback
+chain if it refuses, and the returned `ScanResult.errors` list names
+which attempts failed and why. Set `IMAGE_HOST=none` to disable upload
+entirely: only local EXIF runs then, and the image never leaves your
+server. The upload is capped at 8 MB (`IMAGE_MAX_BYTES`).
 
 ## Deep scan
 

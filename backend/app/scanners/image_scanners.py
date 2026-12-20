@@ -30,7 +30,7 @@ from app.core.models import Hit, ScanResult, ScanStatus, Severity
 
 log = logging.getLogger(__name__)
 
-UPLOAD_HOSTS = ("catbox", "0x0", "none")
+UPLOAD_HOSTS = ("catbox", "0x0", "uguu")
 
 
 async def _upload_catbox(client: httpx.AsyncClient, data: bytes, filename: str) -> str:
@@ -66,6 +66,40 @@ async def _upload_0x0(client: httpx.AsyncClient, data: bytes, filename: str) -> 
     return url
 
 
+async def _upload_uguu(client: httpx.AsyncClient, data: bytes, filename: str) -> str:
+    # uguu.se expects the file under the `files[]` form field (array name)
+    # and returns a JSON envelope. 48h retention.
+    r = await client.post(
+        "https://uguu.se/upload",
+        files={"files[]": (filename, data)},
+        headers={"User-Agent": "curl/8.4.0"},
+        timeout=30.0,
+    )
+    if r.status_code != 200:
+        snippet = r.text.strip()[:200] if r.text else ""
+        raise RuntimeError(f"uguu.se HTTP {r.status_code}: {snippet!r}")
+    try:
+        body = r.json()
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"uguu.se non-JSON response: {r.text[:200]!r}") from e
+    files = body.get("files") or []
+    if not body.get("success", True) and not files:
+        raise RuntimeError(f"uguu.se error: {body!r}")
+    if not files or not files[0].get("url"):
+        raise RuntimeError(f"uguu.se missing files[0].url: {body!r}")
+    url = files[0]["url"]
+    if not url.startswith("http"):
+        raise RuntimeError(f"uguu.se returned non-URL: {url!r}")
+    return url
+
+
+_UPLOADERS = {
+    "catbox": _upload_catbox,
+    "0x0": _upload_0x0,
+    "uguu": _upload_uguu,
+}
+
+
 async def _host_image(
     client: httpx.AsyncClient, data: bytes, filename: str,
 ) -> tuple[str | None, str | None, list[str]]:
@@ -79,19 +113,19 @@ async def _host_image(
     host = settings.image_host.lower()
     if host == "none":
         return None, None, []
+    if host not in _UPLOADERS:
+        supported = " | ".join(_UPLOADERS.keys())
+        return None, None, [
+            f"unknown IMAGE_HOST {settings.image_host!r}; supported: {supported} | none",
+        ]
 
-    attempts: list[tuple[str, callable]] = []
-    if host == "catbox":
-        attempts = [("catbox", _upload_catbox), ("0x0", _upload_0x0)]
-    elif host == "0x0":
-        attempts = [("0x0", _upload_0x0), ("catbox", _upload_catbox)]
-    else:
-        return None, None, [f"unknown IMAGE_HOST {settings.image_host!r}"]
-
+    # Preferred host first, then the rest of the keyless hosts in registration
+    # order. Every host is tried once before giving up.
+    order = [host] + [h for h in _UPLOADERS if h != host]
     errors: list[str] = []
-    for name, fn in attempts:
+    for name in order:
         try:
-            url = await fn(client, data, filename)
+            url = await _UPLOADERS[name](client, data, filename)
             log.info("image uploaded via %s: %s", name, url)
             return url, name, errors
         except Exception as e:  # noqa: BLE001
@@ -242,7 +276,7 @@ async def run_image_scan(data: bytes, filename: str = "image.jpg") -> ScanResult
             f"image from this URL. Delete it on the host when you're done if "
             f"you want it gone."
         )
-        if host_name != preferred and preferred in ("catbox", "0x0"):
+        if host_name != preferred and preferred in _UPLOADERS:
             summary = (
                 f"Hosted on {host_name} (fallback — the preferred host "
                 f"{preferred!r} rejected the upload; see errors). "
