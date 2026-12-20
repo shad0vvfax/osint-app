@@ -3,6 +3,7 @@ package com.osint.scanner.ui
 import android.net.Uri
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -27,6 +28,7 @@ import com.osint.scanner.data.models.ScanType
 import com.osint.scanner.ui.screens.HistoryScreen
 import com.osint.scanner.ui.screens.HomeScreen
 import com.osint.scanner.ui.screens.ImageScanScreen
+import com.osint.scanner.ui.screens.LogsScreen
 import com.osint.scanner.ui.screens.ScanDetailsScreen
 import com.osint.scanner.ui.screens.ScanScreen
 import com.osint.scanner.ui.screens.SettingsScreen
@@ -43,9 +45,10 @@ private sealed class Tab(val route: String, val label: String,
     data object Scan      : Tab("home",      "Scan",      Icons.Filled.Search)
     data object History   : Tab("history",   "History",   Icons.Filled.History)
     data object Watchlist : Tab("watchlist", "Watchlist", Icons.Filled.Star)
+    data object Logs      : Tab("logs",      "Logs",      Icons.AutoMirrored.Filled.ReceiptLong)
 }
 
-private val TABS = listOf(Tab.Scan, Tab.History, Tab.Watchlist)
+private val TABS = listOf(Tab.Scan, Tab.History, Tab.Watchlist, Tab.Logs)
 private val TAB_ROUTES = TABS.map { it.route }.toSet()
 
 @Composable
@@ -128,6 +131,7 @@ fun AppRoot() {
             composable(Tab.Watchlist.route) {
                 WatchlistScreen(onOpen = { typeId, target -> nav.replay(typeId, target) })
             }
+            composable(Tab.Logs.route) { LogsScreen() }
 
             composable(
                 route = "scan/{type}?target={target}&auto={auto}",

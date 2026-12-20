@@ -7,6 +7,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+from app.api.logs import router as logs_router
 from app.api.scan import router as scan_router
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -30,6 +31,7 @@ app.add_middleware(
 )
 
 app.include_router(scan_router, prefix=settings.api_prefix)
+app.include_router(logs_router, prefix=settings.api_prefix)
 
 
 @app.get("/")

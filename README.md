@@ -43,6 +43,12 @@ tab shows last-known hit count + highest severity per entry, with a per-row
 "Re-scan" button and a top-bar "Re-scan all" that fans them out in parallel.
 Re-scans update both the watchlist entry and the history.
 
+**Logs** — the fourth bottom tab shows the backend's recent log records
+(level filter + refresh button) pulled from a 500-record ring buffer the
+server keeps in memory. Handy for diagnosing why a scan behaved oddly
+when you're out of the house and can't `tail -f` the uvicorn console
+yourself.
+
 **Export CSV** — the ⬇ button in the History or Watchlist top bar opens the
 system Save-File picker (Storage Access Framework); pick any location
 (Downloads, Google Drive, a USB stick, …) and the current list is written
