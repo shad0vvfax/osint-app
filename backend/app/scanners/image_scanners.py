@@ -186,14 +186,14 @@ def _launcher_hits(hosted_url: str) -> list[Hit]:
         Hit(
             source="yandex", category="reverse_image",
             title="Search this image on Yandex",
-            url=f"https://yandex.com/images/search?rpt=imageview&url={u}",
+            url=f"https://yandex.com/images/search/?rpt=imageview&url={u}",
             severity=Severity.INFO,
             summary="Yandex reverse-image — generally the best for faces and Eastern-European sources.",
         ),
         Hit(
             source="tineye", category="reverse_image",
             title="Search this image on TinEye",
-            url=f"https://tineye.com/search?url={u}",
+            url=f"https://www.tineye.com/search/?url={u}",
             severity=Severity.INFO,
             summary="TinEye — good at finding the original source and modified copies.",
         ),

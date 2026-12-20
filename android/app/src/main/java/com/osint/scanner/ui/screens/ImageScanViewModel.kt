@@ -99,13 +99,13 @@ private fun buildLaunchers(hostedUrl: String): List<Hit> {
         Hit(
             source = "yandex", category = "reverse_image",
             title = "Search this image on Yandex",
-            url = "https://yandex.com/images/search?rpt=imageview&url=$u",
+            url = "https://yandex.com/images/search/?rpt=imageview&url=$u",
             status = ScanStatus.found, severity = Severity.info,
         ),
         Hit(
             source = "tineye", category = "reverse_image",
             title = "Search this image on TinEye",
-            url = "https://tineye.com/search?url=$u",
+            url = "https://www.tineye.com/search/?url=$u",
             status = ScanStatus.found, severity = Severity.info,
         ),
         Hit(
