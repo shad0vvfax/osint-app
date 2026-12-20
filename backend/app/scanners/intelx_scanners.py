@@ -202,7 +202,13 @@ class IntelxIpScanner(Scanner):
 
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
         try:
-            ipaddress.ip_address(target)
+            addr = ipaddress.ip_address(target)
         except ValueError:
+            return []
+        # IntelX indexes public breach leaks; private/loopback/link-local
+        # addresses have nothing there and querying leaks the private IP
+        # to a third-party API.
+        if addr.is_private or addr.is_loopback or addr.is_link_local \
+                or addr.is_multicast or addr.is_reserved or addr.is_unspecified:
             return []
         return _hits_from_records(self.name, await _intelx_search(client, target))

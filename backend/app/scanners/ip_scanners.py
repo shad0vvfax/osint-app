@@ -10,7 +10,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.models import Hit, ScanStatus, Severity
-from app.scanners._dns import make_resolver
+from app.scanners._dns import is_public_ip, make_resolver
 from app.scanners.base import Scanner, register
 
 
@@ -22,6 +22,15 @@ def _valid_ip(s: str) -> bool:
         return False
 
 
+def _is_public(s: str) -> bool:
+    """Only scanners that query third-party services ABOUT the IP should
+    gate on this — public services can't have records for RFC 1918,
+    loopback, link-local etc., and querying them leaks the fact of your
+    internal network. Local-only scanners (DNSBL lookup, Tor exit list,
+    reverse DNS) still run against private IPs."""
+    return is_public_ip(s)
+
+
 @register
 class IpApiScanner(Scanner):
     """ip-api.com — free, no key; geolocation + ASN."""
@@ -29,7 +38,7 @@ class IpApiScanner(Scanner):
     target_type = "ip"
 
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
-        if not _valid_ip(target):
+        if not _valid_ip(target) or not _is_public(target):
             return []
         r = await client.get(
             f"http://ip-api.com/json/{target}",
@@ -62,7 +71,7 @@ class IscSansScanner(Scanner):
     timeout = 15.0
 
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
-        if not _valid_ip(target):
+        if not _valid_ip(target) or not _is_public(target):
             return []
         r = await client.get(
             f"https://isc.sans.edu/api/ip/{target}",
@@ -116,7 +125,7 @@ class ShodanScanner(Scanner):
     requires_keys = ("shodan_api_key",)
 
     async def run(self, target: str, client: httpx.AsyncClient) -> list[Hit]:
-        if not _valid_ip(target):
+        if not _valid_ip(target) or not _is_public(target):
             return []
         r = await client.get(
             f"https://api.shodan.io/shodan/host/{target}",
