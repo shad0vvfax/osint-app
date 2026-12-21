@@ -103,12 +103,6 @@ private fun buildLaunchers(hostedUrl: String): List<Hit> {
             status = ScanStatus.found, severity = Severity.info,
         ),
         Hit(
-            source = "tineye", category = "reverse_image",
-            title = "Search this image on TinEye",
-            url = "https://www.tineye.com/search/?url=$u",
-            status = ScanStatus.found, severity = Severity.info,
-        ),
-        Hit(
             source = "bing", category = "reverse_image",
             title = "Search this image on Bing Visual Search",
             url = "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:$u",

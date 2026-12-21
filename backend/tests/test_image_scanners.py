@@ -75,7 +75,7 @@ def test_launcher_hits_build_correct_urls() -> None:
     hits = image_scanners._launcher_hits(hosted)
 
     sources = [h.source for h in hits]
-    assert sources == ["google_lens", "yandex", "tineye", "bing"]
+    assert sources == ["google_lens", "yandex", "bing"]
 
     encoded = quote(hosted, safe="")
     assert all(h.url and encoded in h.url for h in hits)
