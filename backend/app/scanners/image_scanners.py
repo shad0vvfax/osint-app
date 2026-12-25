@@ -8,10 +8,9 @@ registry. The pipeline is:
    them.
 2. Parse local EXIF with `exifread` — the only step that actually produces
    evidence rather than a launcher.
-3. Build deep-link URLs into Google Lens, Yandex and Bing Visual Search
-   against the hosted URL, each returned as a FOUND Hit so the existing
-   Android "tap a row to open source" wiring works unchanged. (TinEye was
-   dropped — it refuses our hosted URLs.)
+3. Build deep-link URLs into Google Lens, Yandex, TinEye and Bing Visual
+   Search against the hosted URL, each returned as a FOUND Hit so the
+   existing Android "tap a row to open source" wiring works unchanged.
 
 The registry's uniform (target: str) → list[Hit] contract doesn't fit a
 byte payload cleanly, so this module exposes one entry point —
@@ -138,9 +137,9 @@ def _detect_image_extension(data: bytes, content_type: str | None = None) -> str
     """Return the file extension that matches the actual image bytes.
 
     catbox/uguu preserve the filename's extension in the returned URL,
-    and a few reverse-image engines key off the trailing .jpg/.png to
-    even try fetching, so we always want *some* plausible extension on
-    the hosted URL. Magic bytes are checked
+    and a few reverse-image engines (TinEye especially) key off the
+    trailing .jpg/.png to even try fetching, so we always want *some*
+    plausible extension on the hosted URL. Magic bytes are checked
     first since the client's MediaStore filename is usually the row id
     with no extension, and the declared content-type can be wrong on
     Android (HEIC photos reported as image/jpeg).
@@ -319,6 +318,13 @@ def _launcher_hits(hosted_url: str) -> list[Hit]:
             summary="Yandex reverse-image — generally the best for faces and Eastern-European sources.",
         ),
         Hit(
+            source="tineye", category="reverse_image",
+            title="Search this image on TinEye",
+            url=f"https://www.tineye.com/search/?url={u}",
+            severity=Severity.INFO,
+            summary="TinEye — good at finding the original source and modified copies.",
+        ),
+        Hit(
             source="bing", category="reverse_image",
             title="Search this image on Bing Visual Search",
             url=f"https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:{u}",
@@ -398,5 +404,6 @@ def image_scanner_info() -> list[dict]:
         {"name": "image_host", "available": host_enabled, "requires_keys": [], "deep_only": False},
         {"name": "google_lens", "available": host_enabled, "requires_keys": [], "deep_only": False},
         {"name": "yandex", "available": host_enabled, "requires_keys": [], "deep_only": False},
+        {"name": "tineye", "available": host_enabled, "requires_keys": [], "deep_only": False},
         {"name": "bing", "available": host_enabled, "requires_keys": [], "deep_only": False},
     ]

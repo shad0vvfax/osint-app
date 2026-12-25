@@ -73,7 +73,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 | **Domain**   | WHOIS, A/AAAA/MX/NS/TXT/CNAME, DNSSEC, CAA, crt.sh + HackerTarget subdomains, tech fingerprint, IntelX* |
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan*, IntelX* |
 | **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
-| **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, and Bing Visual Search. Keyless. |
+| **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, TinEye, and Bing Visual Search. Keyless. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.
@@ -83,7 +83,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 The Image tile picks a photo from your phone and sends it to the backend
 (`POST /api/v1/scan/image`, multipart). EXIF is parsed locally on the
 backend. For the reverse-search launchers to work, the engines
-(Google/Yandex/Bing) need a public URL they can fetch, so by
+(Google/Yandex/TinEye/Bing) need a public URL they can fetch, so by
 default the backend uploads your image to a keyless public host and
 returns that URL as the scan target so History and CSV export treat it
 like any other target. Four hosts are supported:
