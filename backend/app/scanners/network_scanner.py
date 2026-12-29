@@ -86,6 +86,71 @@ _VENDOR_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 
 _TITLE_RE = re.compile(r"<title[^>]*>([^<]{1,200})</title>", re.I)
 
+# Vendor-specific RTSP stream paths that come up again and again in
+# published documentation and ONVIF Profile S reference pages. Order
+# matters: main stream first, then sub-streams. We never send
+# credentials — a 401 answer still confirms the path exists, since the
+# server would only send WWW-Authenticate after it recognized the URI.
+_RTSP_PATHS_BY_VENDOR: dict[str, tuple[str, ...]] = {
+    "Hikvision": (
+        "/Streaming/Channels/101",
+        "/Streaming/Channels/102",
+        "/h264/ch1/main/av_stream",
+        "/h264/ch1/sub/av_stream",
+        "/ISAPI/Streaming/channels/101",
+    ),
+    "Dahua": (
+        "/cam/realmonitor?channel=1&subtype=0",
+        "/cam/realmonitor?channel=1&subtype=1",
+        "/live",
+    ),
+    "Amcrest": (
+        "/cam/realmonitor?channel=1&subtype=0",
+        "/cam/realmonitor?channel=1&subtype=1",
+    ),
+    "Axis": (
+        "/axis-media/media.amp",
+        "/axis-media/media.amp?videocodec=h264",
+    ),
+    "Foscam": (
+        "/videoMain",
+        "/videoSub",
+    ),
+    "Reolink": (
+        "/h264Preview_01_main",
+        "/h264Preview_01_sub",
+    ),
+    "Ubiquiti UniFi": (
+        "/s0", "/s1",
+    ),
+    "Vivotek": (
+        "/live.sdp", "/live1.sdp", "/live2.sdp",
+    ),
+    "Mobotix": (
+        "/mobotix.mjpeg",
+    ),
+    "Xiongmai / XMEye": (
+        "/user=admin&password=&channel=1&stream=0.sdp",
+        "/11", "/12",
+    ),
+    "GeoVision": (
+        "/CH001.sdp",
+    ),
+}
+
+# Fallback paths tried when we don't know the vendor, or none of the
+# vendor-specific ones answered. Kept small to keep sweep time bounded.
+_GENERIC_RTSP_PATHS: tuple[str, ...] = (
+    "/", "/live", "/live/main", "/live/sub", "/live.sdp",
+    "/stream1", "/stream2", "/videoMain", "/0", "/1", "/11",
+    "/Streaming/Channels/101",
+    "/cam/realmonitor?channel=1&subtype=0",
+    "/axis-media/media.amp",
+    "/h264Preview_01_main",
+)
+
+_RTSP_STATUS_RE = re.compile(r"^RTSP/1\.\d (\d{3})")
+
 
 # --------------------------------------------------------------------------- #
 # Target parsing + safety guard
@@ -226,6 +291,73 @@ async def _rtsp_fingerprint(host: str, port: int, timeout: float = 4.0) -> dict:
     }
 
 
+async def _rtsp_describe(host: str, port: int, path: str, timeout: float = 3.0) -> int | None:
+    """Send RTSP DESCRIBE for one path. Return the status code or None.
+
+    No credentials are sent. 200 means the path serves a stream; 401
+    means the path exists but requires auth — in either case the URI
+    is real, which is all the caller cares about.
+    """
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=timeout,
+        )
+    except (OSError, asyncio.TimeoutError):
+        return None
+    try:
+        req = (
+            f"DESCRIBE rtsp://{host}:{port}{path} RTSP/1.0\r\n"
+            f"CSeq: 2\r\n"
+            f"User-Agent: {settings.user_agent}\r\n"
+            f"Accept: application/sdp\r\n\r\n"
+        ).encode()
+        writer.write(req)
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(1024), timeout=timeout)
+    except Exception:
+        return None
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+    text = data.decode("latin1", errors="replace")
+    first = text.splitlines()[0] if text else ""
+    m = _RTSP_STATUS_RE.match(first)
+    return int(m.group(1)) if m else None
+
+
+async def _discover_rtsp_path(
+    host: str, port: int, vendor: str | None,
+) -> dict | None:
+    """Return the first RTSP path on `host:port` that answers 200 or 401.
+
+    Vendor-specific paths are tried first (if `vendor` is known), then
+    the generic fallback set. Returns a dict with path/status/auth, or
+    None if no path answered.
+    """
+    candidates: list[str] = []
+    if vendor and vendor in _RTSP_PATHS_BY_VENDOR:
+        candidates.extend(_RTSP_PATHS_BY_VENDOR[vendor])
+    for p in _GENERIC_RTSP_PATHS:
+        if p not in candidates:
+            candidates.append(p)
+
+    for path in candidates:
+        status = await _rtsp_describe(host, port, path)
+        if status is None:
+            continue
+        if status in (200, 401):
+            return {
+                "path": path,
+                "status": status,
+                "auth_required": status == 401,
+                "url": f"rtsp://{host}:{port}{path}",
+            }
+    return None
+
+
 def _vendor_match(blobs: list[str | None]) -> str | None:
     joined = " ".join(b for b in blobs if b)
     if not joined.strip():
@@ -289,11 +421,27 @@ async def _scan_host(
         *[(fp.get("www_authenticate") or "") for fp in fingerprints.values()],
         *[(fp.get("banner") or "") for fp in fingerprints.values()],
     ])
-    # Camera heuristic: an explicit vendor match OR an open RTSP port
-    # OR an HTTP service on a port that camera DVRs use natively.
+    # Camera heuristic: an explicit vendor match, an open RTSP port, or
+    # an open port that belongs to a proprietary camera / DVR protocol
+    # (Dahua's 37777, Xiongmai's 34567, some IPC web panels on 8899).
+    # NOTE: port 8000 used to be on that list; it's also the default
+    # for uvicorn, Django's runserver, and dozens of other web stacks,
+    # which gave a steady stream of false positives (our own backend
+    # included). If 8000 is actually a camera, the HTTP fingerprint
+    # will pick up the vendor banner and still mark it.
     has_rtsp = any(p in RTSP_PORTS for p in open_ports)
-    has_camera_http = any(p in (37777, 34567, 8000, 8899) for p in open_ports)
-    is_camera = bool(vendor) or has_rtsp or has_camera_http
+    has_camera_port = any(p in (37777, 34567, 8899) for p in open_ports)
+    is_camera = bool(vendor) or has_rtsp or has_camera_port
+
+    # For every open RTSP port on a likely-camera host, probe common
+    # stream paths so the camera Hit can carry the full rtsp://…/path
+    # URL ready to paste into VLC / ffplay.
+    rtsp_streams: dict[int, dict] = {}
+    if is_camera:
+        for rtsp_port in [p for p in open_ports if p in RTSP_PORTS]:
+            stream = await _discover_rtsp_path(host, rtsp_port, vendor)
+            if stream:
+                rtsp_streams[rtsp_port] = stream
 
     return {
         "host": host,
@@ -302,6 +450,7 @@ async def _scan_host(
         "fingerprints": fingerprints,
         "vendor": vendor,
         "is_camera": is_camera,
+        "rtsp_streams": rtsp_streams,
     }
 
 
@@ -332,8 +481,10 @@ def _camera_hit(finding: dict) -> Hit:
     host = finding["host"]
     vendor = finding["vendor"] or "unidentified camera/DVR"
     open_ports = finding["open_ports"]
-    # Prefer an HTTP URL to open the admin panel in a browser; fall
-    # back to RTSP if that's all we saw.
+    rtsp_streams: dict[int, dict] = finding.get("rtsp_streams") or {}
+
+    # Prefer an HTTP admin-panel URL (opens in a browser), then the
+    # full discovered RTSP stream URL, then a bare rtsp://host:port/.
     url = None
     for p in open_ports:
         if p in HTTPS_PORTS:
@@ -342,11 +493,15 @@ def _camera_hit(finding: dict) -> Hit:
         if p in HTTP_PORTS:
             url = f"http://{host}:{p}/"
             break
-    if not url:
+    if not url and rtsp_streams:
+        first = next(iter(rtsp_streams.values()))
+        url = first["url"]
+    elif not url:
         for p in open_ports:
             if p in RTSP_PORTS:
                 url = f"rtsp://{host}:{p}/"
                 break
+
     title = next(
         (fp.get("title") for fp in finding["fingerprints"].values() if fp.get("title")),
         None,
@@ -354,8 +509,11 @@ def _camera_hit(finding: dict) -> Hit:
     summary_bits = [vendor]
     if title:
         summary_bits.append(f"page title: {title!r}")
-    if any(p in RTSP_PORTS for p in open_ports):
-        summary_bits.append("RTSP open")
+    for port, stream in rtsp_streams.items():
+        auth = " (auth required)" if stream["auth_required"] else ""
+        summary_bits.append(f"stream: {stream['url']}{auth}")
+    if any(p in RTSP_PORTS for p in open_ports) and not rtsp_streams:
+        summary_bits.append("RTSP open (no known stream path answered)")
     return Hit(
         source="network", category="camera",
         title=f"Likely camera at {host}",
@@ -368,6 +526,7 @@ def _camera_hit(finding: dict) -> Hit:
             "vendor": vendor,
             "open_ports": open_ports,
             "fingerprints": finding["fingerprints"],
+            "rtsp_streams": rtsp_streams,
         },
     )
 

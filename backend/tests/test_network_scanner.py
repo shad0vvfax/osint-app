@@ -238,6 +238,135 @@ async def test_run_network_scan_mdns_promotes_tcp_host(
 
 
 # --------------------------------------------------------------------------- #
+# False-positive guard: port 8000 alone must not mark a host as a camera
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.asyncio
+async def test_port_8000_alone_is_not_a_camera(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Our own backend runs on port 8000; a plain uvicorn response must
+    not get flagged as a camera. Only a vendor banner match should do that."""
+    async def _only_8000(_host: str, port: int, _timeout: float) -> bool:
+        return port == 8000
+
+    async def _fake_http_fp(_client, _scheme, host, port) -> dict:
+        return {
+            "status": 401,
+            "server": "uvicorn",
+            "www_authenticate": "Bearer",
+            "title": None,
+            "url": f"http://{host}:{port}/",
+        }
+
+    monkeypatch.setattr(ns, "_tcp_probe", _only_8000)
+    monkeypatch.setattr(ns, "_http_fingerprint", _fake_http_fp)
+    r = await ns.run_network_scan("192.168.1.50")
+    kinds = [h.category for h in r.hits]
+    assert "camera" not in kinds, f"port 8000 alone falsely flagged as camera: {r.hits}"
+    summary = next(h for h in r.hits if h.category == "summary")
+    assert summary.data["camera_hosts"] == 0
+
+
+# --------------------------------------------------------------------------- #
+# RTSP path discovery
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.asyncio
+async def test_discover_rtsp_path_prefers_vendor_specific(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def _fake_describe(_host: str, _port: int, path: str, timeout: float = 3.0):
+        calls.append(path)
+        # Hikvision default main stream
+        if path == "/Streaming/Channels/101":
+            return 200
+        return 404
+
+    monkeypatch.setattr(ns, "_rtsp_describe", _fake_describe)
+    stream = await ns._discover_rtsp_path("192.168.1.10", 554, "Hikvision")
+    assert stream is not None
+    assert stream["path"] == "/Streaming/Channels/101"
+    assert stream["status"] == 200
+    assert stream["auth_required"] is False
+    assert stream["url"] == "rtsp://192.168.1.10:554/Streaming/Channels/101"
+    # Should have tried the vendor-specific one first.
+    assert calls[0] == "/Streaming/Channels/101"
+
+
+@pytest.mark.asyncio
+async def test_discover_rtsp_path_401_counts_as_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fake_describe(_host, _port, path, timeout=3.0):
+        return 401 if path == "/cam/realmonitor?channel=1&subtype=0" else 404
+
+    monkeypatch.setattr(ns, "_rtsp_describe", _fake_describe)
+    stream = await ns._discover_rtsp_path("192.168.1.11", 554, "Dahua")
+    assert stream is not None
+    assert stream["auth_required"] is True
+    assert stream["status"] == 401
+
+
+@pytest.mark.asyncio
+async def test_discover_rtsp_path_returns_none_on_all_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fake_describe(*_a, **_kw):
+        return 404
+    monkeypatch.setattr(ns, "_rtsp_describe", _fake_describe)
+    assert await ns._discover_rtsp_path("192.168.1.12", 554, None) is None
+
+
+@pytest.mark.asyncio
+async def test_discover_rtsp_path_falls_back_to_generics_when_vendor_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried: list[str] = []
+
+    async def _fake_describe(_host, _port, path, timeout=3.0):
+        tried.append(path)
+        return 200 if path == "/live" else 404
+
+    monkeypatch.setattr(ns, "_rtsp_describe", _fake_describe)
+    stream = await ns._discover_rtsp_path("192.168.1.13", 554, None)
+    assert stream and stream["path"] == "/live"
+    # /live is in the generic list.
+    assert "/live" in tried
+
+
+@pytest.mark.asyncio
+async def test_camera_hit_carries_discovered_stream_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _one_port_open(_host: str, port: int, _timeout: float) -> bool:
+        return port == 554  # only RTSP open — classic headless cam
+
+    async def _fake_rtsp_fp(host, port, timeout=4.0) -> dict:
+        return {
+            "banner": "RTSP/1.0 200 OK",
+            "server": "Hikvision-Webs",
+            "public": "OPTIONS, DESCRIBE, SETUP, PLAY",
+            "error": None,
+            "url": f"rtsp://{host}:{port}/",
+        }
+
+    async def _fake_describe(_host, _port, path, timeout=3.0):
+        return 401 if path == "/Streaming/Channels/101" else 404
+
+    monkeypatch.setattr(ns, "_tcp_probe", _one_port_open)
+    monkeypatch.setattr(ns, "_rtsp_fingerprint", _fake_rtsp_fp)
+    monkeypatch.setattr(ns, "_rtsp_describe", _fake_describe)
+
+    r = await ns.run_network_scan("192.168.1.20")
+    cam = next(h for h in r.hits if h.category == "camera")
+    assert "rtsp://192.168.1.20:554/Streaming/Channels/101" in (cam.summary or "")
+    assert "auth required" in (cam.summary or "")
+    assert cam.url == "rtsp://192.168.1.20:554/Streaming/Channels/101"
+    assert 554 in cam.data["rtsp_streams"]
+
+
+# --------------------------------------------------------------------------- #
 # mDNS classifier
 # --------------------------------------------------------------------------- #
 
