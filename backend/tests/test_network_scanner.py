@@ -11,6 +11,14 @@ from app.core.models import ScanStatus, Severity
 from app.scanners import network_scanner as ns
 
 
+@pytest.fixture(autouse=True)
+def _mdns_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests from reaching for real multicast — individual tests
+    that exercise the mDNS branch opt in by stubbing `discover_mdns`
+    and flipping the setting back on."""
+    monkeypatch.setattr(settings, "network_scan_mdns_enabled", False)
+
+
 # --------------------------------------------------------------------------- #
 # Target parsing + privacy guard
 # --------------------------------------------------------------------------- #
@@ -133,6 +141,139 @@ async def test_run_network_scan_sweeps_private_when_all_ports_closed(
     assert summary.category == "summary"
     assert summary.data["responsive_hosts"] == 0
     assert summary.data["camera_hosts"] == 0
+
+
+@pytest.mark.asyncio
+async def test_run_network_scan_mdns_only_camera(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Ring doorbell keeps every TCP port closed on the LAN but
+    advertises itself over mDNS. The scan should still identify it."""
+    async def _all_closed(*_a, **_kw) -> bool:
+        return False
+
+    async def _fake_mdns(_duration: float) -> list[dict]:
+        return [{
+            "service_type": "_hap._tcp.local.",
+            "name": "Ring Doorbell Pro 1234._hap._tcp.local.",
+            "server": "Ring-1234.local.",
+            "port": 8080,
+            "addresses": ["192.168.1.42"],
+        }]
+
+    monkeypatch.setattr(settings, "network_scan_mdns_enabled", True)
+    monkeypatch.setattr(ns, "_tcp_probe", _all_closed)
+    monkeypatch.setattr(ns, "discover_mdns", _fake_mdns)
+
+    r = await ns.run_network_scan("192.168.1.42")
+    kinds = [h.category for h in r.hits]
+    assert "summary" in kinds
+    assert "camera" in kinds
+    cam = next(h for h in r.hits if h.category == "camera")
+    assert "Ring" in (cam.summary or "")
+    assert cam.severity == Severity.MEDIUM  # mDNS-only is medium, TCP is high
+
+
+@pytest.mark.asyncio
+async def test_run_network_scan_mdns_outside_range_is_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Chromecast at 192.168.0.5 should NOT contaminate a scan of
+    192.168.1.0/30."""
+    async def _all_closed(*_a, **_kw) -> bool:
+        return False
+
+    async def _fake_mdns(_duration: float) -> list[dict]:
+        return [{
+            "service_type": "_googlecast._tcp.local.",
+            "name": "Living Room._googlecast._tcp.local.",
+            "server": "living-room.local.",
+            "port": 8009,
+            "addresses": ["192.168.0.5"],  # outside the /30 we'll scan
+        }]
+
+    monkeypatch.setattr(settings, "network_scan_mdns_enabled", True)
+    monkeypatch.setattr(ns, "_tcp_probe", _all_closed)
+    monkeypatch.setattr(ns, "discover_mdns", _fake_mdns)
+
+    r = await ns.run_network_scan("192.168.1.0/30")
+    # No camera hits; just the summary.
+    categories = [h.category for h in r.hits]
+    assert "camera" not in categories
+    summary = next(h for h in r.hits if h.category == "summary")
+    assert summary.data["camera_hosts"] == 0
+
+
+@pytest.mark.asyncio
+async def test_run_network_scan_mdns_promotes_tcp_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Hikvision at 192.168.1.10 answers port 80 AND advertises via
+    mDNS. Both detection paths agree; we get one camera Hit, not two."""
+    async def _one_port_open(_host: str, port: int, _timeout: float) -> bool:
+        return port == 80
+
+    async def _fake_http_fp(_client, _scheme, host, port) -> dict:
+        return {"status": 200, "server": "nginx", "title": "Login", "url": f"http://{host}:{port}/"}
+
+    async def _fake_mdns(_duration: float) -> list[dict]:
+        return [{
+            "service_type": "_hikvision._tcp.local.",
+            "name": "DS-2CD2342WD._hikvision._tcp.local.",
+            "server": "ds2cd.local.",
+            "port": 80,
+            "addresses": ["192.168.1.10"],
+        }]
+
+    monkeypatch.setattr(settings, "network_scan_mdns_enabled", True)
+    monkeypatch.setattr(ns, "_tcp_probe", _one_port_open)
+    monkeypatch.setattr(ns, "_http_fingerprint", _fake_http_fp)
+    monkeypatch.setattr(ns, "discover_mdns", _fake_mdns)
+
+    r = await ns.run_network_scan("192.168.1.10")
+    cams = [h for h in r.hits if h.category == "camera"]
+    assert len(cams) == 1
+    # TCP-visible promotion keeps severity HIGH (admin panel reachable)
+    assert cams[0].severity == Severity.HIGH
+
+
+# --------------------------------------------------------------------------- #
+# mDNS classifier
+# --------------------------------------------------------------------------- #
+
+from app.scanners import mdns_scanner as mds
+
+
+@pytest.mark.parametrize(
+    "rec, expected",
+    [
+        ({"service_type": "_hap._tcp.local.", "name": "Ring Doorbell._hap._tcp.local.", "server": "ring-1234.local."},
+         "Ring"),
+        ({"service_type": "_wyze._tcp.local.", "name": "WyzeCam v3._wyze._tcp.local.", "server": "wyzecam.local."},
+         "Wyze"),
+        ({"service_type": "_eufy._tcp.local.", "name": "HomeBase 3._eufy._tcp.local.", "server": "homebase3.local."},
+         "Eufy"),
+        ({"service_type": "_hap._tcp.local.", "name": "Arlo Pro 4._hap._tcp.local.", "server": "arlopro.local."},
+         "Arlo"),
+        ({"service_type": "_nest-cam._tcp.local.", "name": "Front Door._nest-cam._tcp.local.", "server": "nest.local."},
+         "Nest"),
+        ({"service_type": "_rtsp._tcp.local.", "name": "Living room._rtsp._tcp.local.", "server": "reolink-rlc.local."},
+         "Reolink"),
+        ({"service_type": "_axis-video._tcp.local.", "name": "AXIS M3045._axis-video._tcp.local.", "server": "axis.local."},
+         "Axis"),
+    ],
+)
+def test_mdns_classify_consumer_cams(rec: dict, expected: str) -> None:
+    assert mds.classify_mdns_record(rec) == expected
+
+
+def test_mdns_classify_ignores_non_cameras() -> None:
+    rec = {
+        "service_type": "_googlecast._tcp.local.",
+        "name": "Living Room TV._googlecast._tcp.local.",
+        "server": "chromecast-1234.local.",
+    }
+    assert mds.classify_mdns_record(rec) is None
 
 
 @pytest.mark.asyncio

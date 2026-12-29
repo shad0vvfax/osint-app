@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     network_scan_max_hosts: int = 256          # one /24
     network_scan_concurrency: int = 128        # TCP connects in flight
     network_scan_tcp_timeout: float = 1.2      # seconds per port
+    # mDNS / Bonjour discovery pass — picks up cloud-only cameras
+    # (Ring, Wyze, Eufy, Nest, HomeKit) that don't open TCP ports on
+    # the LAN. Only works when the backend is in the same L2 broadcast
+    # domain as the cameras.
+    network_scan_mdns_enabled: bool = True
+    network_scan_mdns_duration: float = 4.0
 
     # Maigret (deep username scan) — how many top-ranked sites to probe.
     # The full database has ~3000; keep this low on phones/Pi hardware,

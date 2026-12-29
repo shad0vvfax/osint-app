@@ -37,6 +37,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.models import Hit, ScanResult, ScanStatus, Severity
+from app.scanners.mdns_scanner import classify_mdns_record, discover_mdns
 
 log = logging.getLogger(__name__)
 
@@ -442,29 +443,76 @@ async def run_network_scan(target: str, deep: bool = False) -> ScanResult:
 
     sem = asyncio.Semaphore(settings.network_scan_concurrency)
     tcp_timeout = settings.network_scan_tcp_timeout
+
+    # The TCP sweep and the mDNS browse run concurrently. mDNS picks up
+    # Ring / Wyze / Eufy / HomeKit cams that keep every TCP port closed
+    # on the LAN; the TCP sweep covers the self-hosted admin-panel kind.
+    mdns_coro: Any = (
+        discover_mdns(settings.network_scan_mdns_duration)
+        if settings.network_scan_mdns_enabled
+        else _noop_list()
+    )
     async with httpx.AsyncClient(
         verify=False,  # cameras ship with self-signed certs; still no creds sent
         timeout=5.0,
         headers={"User-Agent": settings.user_agent},
     ) as client:
-        findings = await asyncio.gather(
-            *[_scan_host(h, sem, client, tcp_timeout) for h in hosts],
+        findings, mdns_records = await asyncio.gather(
+            asyncio.gather(*[_scan_host(h, sem, client, tcp_timeout) for h in hosts]),
+            mdns_coro,
         )
 
     responsive = [f for f in findings if f]
+    # Make responsive hosts indexable by IP so we can tag mDNS vendor
+    # info onto the existing TCP finding where IPs overlap.
+    by_ip: dict[str, dict] = {f["host"]: f for f in responsive}
+
+    # Only keep mDNS records whose address falls inside the target
+    # range — a Chromecast on the same LAN shouldn't pollute a /30
+    # scan of the camera subnet.
+    target_hosts = set(hosts)
+    camera_mdns: list[dict] = []
+    for rec in mdns_records:
+        in_range = any(ip in target_hosts for ip in rec.get("addresses", []))
+        if not in_range:
+            continue
+        vendor = classify_mdns_record(rec)
+        if not vendor:
+            continue
+        rec["vendor"] = vendor
+        camera_mdns.append(rec)
+        # If the TCP sweep also saw this host, promote it to camera.
+        for ip in rec["addresses"]:
+            if ip in by_ip:
+                host_finding = by_ip[ip]
+                host_finding["is_camera"] = True
+                if not host_finding.get("vendor"):
+                    host_finding["vendor"] = vendor
+
     cameras = [f for f in responsive if f["is_camera"]]
+    mdns_only = [
+        rec for rec in camera_mdns
+        if not any(ip in by_ip for ip in rec.get("addresses", []))
+    ]
 
     hits: list[Hit] = [Hit(
         source="network", category="summary",
-        title=f"Scanned {len(hosts)} host(s): {len(responsive)} responsive, {len(cameras)} likely camera(s)",
+        title=(
+            f"Scanned {len(hosts)} host(s): {len(responsive)} responsive, "
+            f"{len(cameras) + len(mdns_only)} likely camera(s)"
+        ),
         status=ScanStatus.FOUND,
-        severity=Severity.HIGH if cameras else Severity.INFO,
-        summary=f"CIDR {net} — ports: {', '.join(str(p) for p in _ALL_PORTS)}",
+        severity=Severity.HIGH if (cameras or mdns_only) else Severity.INFO,
+        summary=(
+            f"CIDR {net} — ports: {', '.join(str(p) for p in _ALL_PORTS)}"
+            + (f"; mDNS: {len(camera_mdns)} camera record(s)" if camera_mdns else "")
+        ),
         data={
             "network": str(net),
             "hosts_scanned": len(hosts),
             "responsive_hosts": len(responsive),
-            "camera_hosts": len(cameras),
+            "camera_hosts": len(cameras) + len(mdns_only),
+            "mdns_records": len(camera_mdns),
             "ports": list(_ALL_PORTS),
         },
     )]
@@ -472,6 +520,8 @@ async def run_network_scan(target: str, deep: bool = False) -> ScanResult:
         hits.append(_summarize_host(finding))
         if finding["is_camera"]:
             hits.append(_camera_hit(finding))
+    for rec in mdns_only:
+        hits.append(_mdns_camera_hit(rec))
 
     finished = datetime.now(timezone.utc)
     return ScanResult(
@@ -479,6 +529,37 @@ async def run_network_scan(target: str, deep: bool = False) -> ScanResult:
         started_at=started, finished_at=finished,
         duration_ms=int((finished - started).total_seconds() * 1000),
         hits=hits,
+    )
+
+
+async def _noop_list() -> list:
+    return []
+
+
+def _mdns_camera_hit(rec: dict) -> Hit:
+    """A camera found over mDNS that didn't answer our TCP sweep.
+
+    Used for cloud-only cams (Ring, Wyze, Eufy, HomeKit): no open ports
+    on the LAN, but they advertise themselves on multicast DNS.
+    """
+    vendor = rec.get("vendor") or "camera"
+    ip = next(iter(rec.get("addresses") or ["?"]), "?")
+    service = rec.get("service_type", "").rstrip(".")
+    return Hit(
+        source="network", category="camera",
+        title=f"Likely camera at {ip} (mDNS)",
+        url=None,
+        status=ScanStatus.FOUND,
+        severity=Severity.MEDIUM,
+        summary=(
+            f"{vendor} — advertised as {rec.get('name')!r} "
+            f"via {service}; no open TCP ports (cloud-only device)"
+        ),
+        data={
+            "host": ip,
+            "vendor": vendor,
+            "mdns": rec,
+        },
     )
 
 

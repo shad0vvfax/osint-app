@@ -74,7 +74,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan*, IntelX* |
 | **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
 | **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, TinEye, and Bing Visual Search. Keyless. |
-| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye). Default-limited to private networks; cap `/24`. |
+| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye), plus an mDNS / Bonjour pass that picks up cloud-only consumer cameras (Ring, Wyze, Eufy, Arlo, Nest, HomeKit). Default-limited to private networks; cap `/24`. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.
@@ -123,6 +123,18 @@ Range size is capped at `NETWORK_SCAN_MAX_HOSTS` (default 256, i.e. one
 9000, 9090, 37777, 34567) plus a few general-purpose ones (22, 23, 21,
 25, 139, 445, 3389, 5900, 8009, 8880). A /24 typically finishes in
 20–60 s on a LAN.
+
+In parallel with the TCP sweep, a short **mDNS / Bonjour browse** runs
+against the camera-relevant service types (`_hap._tcp`, `_rtsp._tcp`,
+`_onvif._tcp`, `_axis-video._tcp`, `_hikvision._tcp`, `_dahua._tcp`,
+`_eufy._tcp`, `_wyze._tcp`, `_nest-cam._tcp`, `_googlecast._tcp`,
+`_ubnt._tcp`). This picks up the cloud-only consumer cameras — Ring,
+Wyze, Eufy, Nest and HomeKit cams — which keep every TCP port closed on
+the LAN but still advertise themselves over multicast DNS. mDNS is
+link-local, so the backend has to be on the same WiFi / L2 broadcast
+domain as the cameras; cross-subnet scans silently return no mDNS
+records and the TCP sweep still runs as usual. Flip
+`NETWORK_SCAN_MDNS_ENABLED=0` to skip the mDNS pass.
 
 ## Deep scan
 
