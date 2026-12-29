@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     request_timeout: float = 20.0
     max_concurrent_scans: int = 20
 
+    # Optional outbound proxy for every OSINT lookup that leaves the
+    # box (breach checks, ip-api, Shodan, image uploads, etc). Leave
+    # unset to send requests straight. Examples:
+    #   http://user:pass@proxy.local:8080
+    #   socks5://127.0.0.1:9050     # Tor, DNS resolved locally
+    #   socks5h://127.0.0.1:9050    # Tor, DNS resolved by the proxy
+    # The network (LAN) scan deliberately does NOT use this — scanning
+    # RFC1918 through Tor exits would silently break.
+    outbound_proxy: str | None = None
+
     # Image scan: public host used to make an uploaded image fetchable by
     # the big reverse-image engines (Google Lens, Yandex, TinEye, Bing).
     # Both choices are keyless. `none` disables upload entirely — the

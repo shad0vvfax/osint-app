@@ -4,11 +4,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
+from app.core.http import make_client
 from app.core.models import ScanResult
 from app.core.security import require_token
 from app.scanners.base import registry
@@ -33,10 +33,7 @@ async def _run_scan(target: str, scan_type: str, deep: bool = False) -> ScanResu
     scanners = [s for s in scanners if deep or not s.deep_only]
 
     started = datetime.now(timezone.utc)
-    async with httpx.AsyncClient(
-        timeout=settings.request_timeout,
-        follow_redirects=True,
-    ) as client:
+    async with make_client() as client:
         results = await asyncio.gather(*[s.safe_run(target, client) for s in scanners])
 
     hits, errors = [], []

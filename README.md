@@ -103,6 +103,23 @@ tab in the app). Set `IMAGE_HOST=none` to disable upload entirely:
 only local EXIF runs then, and the image never leaves your server. The
 upload is capped at 8 MB (`IMAGE_MAX_BYTES`).
 
+## Anonymizing the backend's egress
+
+The scanners' external calls (ip-api, Shodan, HIBP, LeakCheck, image
+uploads, etc.) go out from the backend's source IP by default — which
+means those services can tie every lookup to you. Set
+`OUTBOUND_PROXY` in `backend/.env` to route that traffic through a
+proxy you control:
+
+```
+OUTBOUND_PROXY=socks5h://127.0.0.1:9050   # Tor (DNS resolved at proxy)
+OUTBOUND_PROXY=http://user:pass@proxy:8080
+```
+
+SOCKS schemes need the `httpx[socks]` extra (already pinned). The
+Network scan tile deliberately **does not** honor this setting —
+scanning RFC1918 through a Tor exit would silently break.
+
 ## Network scan — legal note
 
 The Network tile does a TCP connect-scan of a target range and

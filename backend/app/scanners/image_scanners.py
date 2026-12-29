@@ -26,6 +26,7 @@ from urllib.parse import quote
 import httpx
 
 from app.core.config import settings
+from app.core.http import make_client
 from app.core.models import Hit, ScanResult, ScanStatus, Severity
 
 log = logging.getLogger(__name__)
@@ -355,7 +356,7 @@ async def run_image_scan(
     # usually give us a numeric row-id with no extension.
     filename = _ensure_extension(filename, data, content_type)
 
-    async with httpx.AsyncClient(timeout=settings.request_timeout, follow_redirects=True) as client:
+    async with make_client() as client:
         hosted_url, host_name, upload_errors = await _host_image(client, data, filename)
         errors.extend(upload_errors)
 

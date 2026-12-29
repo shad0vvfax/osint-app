@@ -611,6 +611,9 @@ async def run_network_scan(target: str, deep: bool = False) -> ScanResult:
         if settings.network_scan_mdns_enabled
         else _noop_list()
     )
+    # Deliberately NOT routed through OUTBOUND_PROXY: LAN sweeps go
+    # direct. Scanning RFC1918 through a Tor/VPN exit would silently
+    # break (private space isn't routable out there).
     async with httpx.AsyncClient(
         verify=False,  # cameras ship with self-signed certs; still no creds sent
         timeout=5.0,
