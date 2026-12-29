@@ -158,6 +158,7 @@ private fun HintText(type: ScanType) {
             ScanType.IP -> "Geolocation, ASN, reverse DNS, DNSBL, Tor-exit, ISC/DShield reputation, Shodan + IntelX (if keys set)."
             ScanType.NAME -> "Candidate profiles for the name on GitHub, ORCID, and Keybase. Noisy by nature."
             ScanType.IMAGE -> ""  // routed to ImageScanScreen; never shown here.
+            ScanType.NETWORK -> "LAN sweep: open TCP ports + IP-camera fingerprint (Hikvision, Dahua, Axis, Reolink, etc.). Default-limited to private ranges; max /24."
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),

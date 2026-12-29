@@ -74,6 +74,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan*, IntelX* |
 | **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
 | **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, TinEye, and Bing Visual Search. Keyless. |
+| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye). Default-limited to private networks; cap `/24`. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.
@@ -101,6 +102,27 @@ names which attempts failed and why (view them live from the **Logs**
 tab in the app). Set `IMAGE_HOST=none` to disable upload entirely:
 only local EXIF runs then, and the image never leaves your server. The
 upload is capped at 8 MB (`IMAGE_MAX_BYTES`).
+
+## Network scan — legal note
+
+The Network tile does a TCP connect-scan of a target range and
+fingerprints HTTP + RTSP banners against the usual IP-camera and DVR
+vendor patterns. No credentials are ever sent and no login is ever
+attempted — the scan reports which hosts answer and which likely are
+cameras, nothing more.
+
+The backend **defaults to LAN-only**: targets outside RFC1918, loopback
+and link-local address space are refused with an error Hit. Flip
+`ALLOW_PUBLIC_NETWORK_SCAN=1` in `backend/.env` only for address ranges
+you have explicit written permission to scan — unauthorized port
+scanning is unlawful in most jurisdictions, whatever tool is used.
+
+Range size is capped at `NETWORK_SCAN_MAX_HOSTS` (default 256, i.e. one
+`/24`). Per-host probes run against a small camera-focused port set
+(80, 81, 443, 554, 1935, 8000, 8080, 8081, 8443, 8554, 8888, 8899,
+9000, 9090, 37777, 34567) plus a few general-purpose ones (22, 23, 21,
+25, 139, 445, 3389, 5900, 8009, 8880). A /24 typically finishes in
+20–60 s on a LAN.
 
 ## Deep scan
 

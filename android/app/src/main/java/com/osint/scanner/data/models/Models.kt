@@ -45,4 +45,5 @@ enum class ScanType(val id: String, val label: String, val hint: String) {
     IP("ip", "IP address", "8.8.8.8"),
     NAME("name", "Name", "e.g. Ada Lovelace"),
     IMAGE("image", "Image", "pick a photo to reverse-search"),
+    NETWORK("network", "Network", "IP or CIDR, e.g. 192.168.1.0/24"),
 }

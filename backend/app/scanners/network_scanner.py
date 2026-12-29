@@ -1,0 +1,492 @@
+"""Network scan: TCP sweep of a LAN for open ports and IP cameras.
+
+Pipeline (dedicated — not registered with the per-target Scanner registry
+because the target is a range, not a single host):
+
+1. Parse the target as an IP address, CIDR block, or hostname. Hostnames
+   are resolved locally; the result must fit the host-count cap
+   (`network_scan_max_hosts`, default 256 = one /24).
+2. Refuse non-private targets unless `allow_public_network_scan=True`.
+   The guard is a defense against pointing this at the public internet
+   by accident. Scanning someone else's network without permission is
+   unlawful in most jurisdictions regardless of the tool used.
+3. For every host in the range, probe a small set of TCP ports with
+   `asyncio.open_connection` under a concurrency semaphore.
+4. For any open HTTP port, do a lightweight banner fetch (Server header,
+   <title>, WWW-Authenticate realm). For any open RTSP port, send an
+   `OPTIONS` request and keep the response headers. No credentials are
+   ever sent and no login is ever attempted.
+5. Match the collected fingerprints against vendor patterns for the
+   usual IP-cam / DVR makers (Hikvision, Dahua, Axis, Foscam, Amcrest,
+   Ubiquiti, D-Link, Vivotek, Mobotix). A hit here is HIGH severity
+   because an exposed camera almost always indicates a mis-set-up
+   device.
+
+The single entry point is `run_network_scan(target, deep)`.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+import socket
+from datetime import datetime, timezone
+
+import httpx
+
+from app.core.config import settings
+from app.core.models import Hit, ScanResult, ScanStatus, Severity
+
+log = logging.getLogger(__name__)
+
+
+# Ports we probe on every host. Small enough that a /24 finishes in
+# tens of seconds on a LAN; broad enough to catch the usual webcams,
+# DVRs, NVRs, admin panels, and the few other services we treat as
+# notable noise on the same sweep.
+CAMERA_PORTS = (80, 81, 443, 554, 1935, 8000, 8080, 8081, 8443,
+                8554, 8888, 8899, 9000, 9090, 37777, 34567)
+NOISE_PORTS = (22, 23, 21, 25, 139, 445, 3389, 5900, 8009, 8880)
+_ALL_PORTS = tuple(sorted(set(CAMERA_PORTS + NOISE_PORTS)))
+
+HTTP_PORTS = {80, 81, 8000, 8080, 8081, 8888, 8899, 9000, 9090}
+HTTPS_PORTS = {443, 8443}
+RTSP_PORTS = {554, 8554}
+
+SERVICE_LABEL = {
+    21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 80: "http", 81: "http-alt",
+    139: "netbios", 443: "https", 445: "smb", 554: "rtsp", 1935: "rtmp",
+    3389: "rdp", 5900: "vnc", 8000: "http", 8009: "ajp13", 8080: "http",
+    8081: "http", 8443: "https", 8554: "rtsp", 8880: "http",
+    8888: "http", 8899: "http", 9000: "http", 9090: "http",
+    34567: "xmeye",  # Xiongmai DVRs
+    37777: "dahua",  # Dahua proprietary
+}
+
+# Vendor fingerprints. Each entry: (regex, vendor label). Matched
+# case-insensitively against a concatenation of the Server header,
+# WWW-Authenticate realm, <title> element, and RTSP banner.
+_VENDOR_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"hikvision|dnvrs-webs|app-webs", re.I), "Hikvision"),
+    (re.compile(r"dahua|dh_sfu|webs\b|dvr web", re.I),   "Dahua"),
+    (re.compile(r"axis\b|axis communications|boa/", re.I),  "Axis"),
+    (re.compile(r"foscam", re.I),                          "Foscam"),
+    (re.compile(r"amcrest", re.I),                         "Amcrest"),
+    (re.compile(r"ubnt|ubiquiti|airos|airvision", re.I),   "Ubiquiti"),
+    (re.compile(r"d-?link|dlink|\bDIR-\d", re.I),          "D-Link"),
+    (re.compile(r"vivotek", re.I),                         "Vivotek"),
+    (re.compile(r"mobotix", re.I),                         "Mobotix"),
+    (re.compile(r"reolink", re.I),                         "Reolink"),
+    (re.compile(r"xiongmai|xmeye|netsurveillance", re.I),  "Xiongmai / XMEye"),
+    (re.compile(r"geovision|gv-", re.I),                   "GeoVision"),
+    (re.compile(r"\bipcam|\bnetcam|ip ?camera|webcam", re.I), "generic IP camera"),
+]
+
+_TITLE_RE = re.compile(r"<title[^>]*>([^<]{1,200})</title>", re.I)
+
+
+# --------------------------------------------------------------------------- #
+# Target parsing + safety guard
+# --------------------------------------------------------------------------- #
+
+def _resolve_target(target: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """Return the network to scan, or raise ValueError with a human message."""
+    target = target.strip()
+    if not target:
+        raise ValueError("empty target")
+    # CIDR first, then a plain address, then a hostname.
+    try:
+        return ipaddress.ip_network(target, strict=False)
+    except ValueError:
+        pass
+    try:
+        addr = ipaddress.ip_address(target)
+        return ipaddress.ip_network(f"{addr}/32" if addr.version == 4 else f"{addr}/128")
+    except ValueError:
+        pass
+    try:
+        # Only use the first A record. AF_INET: scanning an IPv6 /128
+        # host range from a hostname would almost never be what someone
+        # wanted in a LAN-focused sweep.
+        resolved = socket.gethostbyname(target)
+    except OSError as e:
+        raise ValueError(f"could not resolve {target!r}: {e}") from None
+    return ipaddress.ip_network(f"{resolved}/32")
+
+
+def _is_private_network(net: ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
+    """True iff every address in the network is private/loopback/link-local."""
+    # `.is_private` on a /24 covers all 256 addresses because the whole
+    # network sits inside one of the reserved prefixes. For a /0 or a
+    # mixed-sanity CIDR, check the endpoints too.
+    return (
+        net.network_address.is_private
+        and net.broadcast_address.is_private
+    ) or (
+        net.network_address.is_loopback
+        and net.broadcast_address.is_loopback
+    ) or (
+        net.network_address.is_link_local
+        and net.broadcast_address.is_link_local
+    )
+
+
+def _hosts(net: ipaddress.IPv4Network | ipaddress.IPv6Network) -> list[str]:
+    # .hosts() excludes network + broadcast on IPv4 and gives nothing
+    # for /32 or /128, so fall back to [network_address].
+    hosts = [str(h) for h in net.hosts()]
+    if not hosts:
+        hosts = [str(net.network_address)]
+    return hosts
+
+
+# --------------------------------------------------------------------------- #
+# Probes
+# --------------------------------------------------------------------------- #
+
+async def _tcp_probe(host: str, port: int, timeout: float) -> bool:
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=timeout,
+        )
+    except (OSError, asyncio.TimeoutError):
+        return False
+    try:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+    finally:
+        del reader
+    return True
+
+
+async def _http_fingerprint(
+    client: httpx.AsyncClient, scheme: str, host: str, port: int,
+) -> dict:
+    url = f"{scheme}://{host}:{port}/"
+    try:
+        r = await client.get(url, timeout=5.0, follow_redirects=False)
+    except Exception as e:
+        return {"error": e.__class__.__name__}
+    body = r.text[:4096] if "text" in r.headers.get("content-type", "") else ""
+    m = _TITLE_RE.search(body) if body else None
+    return {
+        "status": r.status_code,
+        "server": r.headers.get("server"),
+        "www_authenticate": r.headers.get("www-authenticate"),
+        "title": (m.group(1).strip() if m else None),
+        "url": url,
+    }
+
+
+async def _rtsp_fingerprint(host: str, port: int, timeout: float = 4.0) -> dict:
+    """Send an RTSP OPTIONS request. No authentication is attempted."""
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=timeout,
+        )
+    except (OSError, asyncio.TimeoutError) as e:
+        return {"error": e.__class__.__name__}
+    try:
+        req = (
+            f"OPTIONS rtsp://{host}:{port}/ RTSP/1.0\r\n"
+            f"CSeq: 1\r\n"
+            f"User-Agent: {settings.user_agent}\r\n\r\n"
+        ).encode()
+        writer.write(req)
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(2048), timeout=timeout)
+    except Exception as e:
+        data = b""
+        err = e.__class__.__name__
+    else:
+        err = None
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+    text = data.decode("latin1", errors="replace")
+    header_lines = [line for line in text.splitlines() if ":" in line]
+    hdrs = {}
+    for line in header_lines[:20]:
+        k, _, v = line.partition(":")
+        hdrs[k.strip().lower()] = v.strip()
+    return {
+        "banner": text.splitlines()[0] if text else None,
+        "server": hdrs.get("server"),
+        "public": hdrs.get("public"),  # the allowed RTSP methods
+        "error": err,
+        "url": f"rtsp://{host}:{port}/",
+    }
+
+
+def _vendor_match(blobs: list[str | None]) -> str | None:
+    joined = " ".join(b for b in blobs if b)
+    if not joined.strip():
+        return None
+    for pat, vendor in _VENDOR_PATTERNS:
+        if pat.search(joined):
+            return vendor
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# Orchestration
+# --------------------------------------------------------------------------- #
+
+async def _scan_host(
+    host: str,
+    sem: asyncio.Semaphore,
+    client: httpx.AsyncClient,
+    tcp_timeout: float,
+) -> dict | None:
+    """Return per-host findings, or None if no ports are open."""
+
+    async def _probe(port: int) -> tuple[int, bool]:
+        async with sem:
+            return port, await _tcp_probe(host, port, tcp_timeout)
+
+    results = await asyncio.gather(*[_probe(p) for p in _ALL_PORTS])
+    open_ports = sorted(p for p, ok in results if ok)
+    if not open_ports:
+        return None
+
+    fingerprints: dict[int, dict] = {}
+    fp_tasks: list[asyncio.Task] = []
+    for port in open_ports:
+        if port in HTTP_PORTS:
+            fp_tasks.append(asyncio.create_task(
+                _http_fingerprint(client, "http", host, port),
+                name=f"http-{host}-{port}",
+            ))
+        elif port in HTTPS_PORTS:
+            fp_tasks.append(asyncio.create_task(
+                _http_fingerprint(client, "https", host, port),
+                name=f"https-{host}-{port}",
+            ))
+        elif port in RTSP_PORTS:
+            fp_tasks.append(asyncio.create_task(
+                _rtsp_fingerprint(host, port),
+                name=f"rtsp-{host}-{port}",
+            ))
+    fp_done = await asyncio.gather(*fp_tasks, return_exceptions=True)
+    # Zip back by task name — map to original port.
+    for task, data in zip(fp_tasks, fp_done, strict=True):
+        if isinstance(data, Exception):
+            continue
+        port = int(task.get_name().rsplit("-", 1)[1])
+        fingerprints[port] = data
+
+    vendor = _vendor_match([
+        *[(fp.get("server") or "") for fp in fingerprints.values()],
+        *[(fp.get("title") or "") for fp in fingerprints.values()],
+        *[(fp.get("www_authenticate") or "") for fp in fingerprints.values()],
+        *[(fp.get("banner") or "") for fp in fingerprints.values()],
+    ])
+    # Camera heuristic: an explicit vendor match OR an open RTSP port
+    # OR an HTTP service on a port that camera DVRs use natively.
+    has_rtsp = any(p in RTSP_PORTS for p in open_ports)
+    has_camera_http = any(p in (37777, 34567, 8000, 8899) for p in open_ports)
+    is_camera = bool(vendor) or has_rtsp or has_camera_http
+
+    return {
+        "host": host,
+        "open_ports": open_ports,
+        "services": {p: SERVICE_LABEL.get(p, "") for p in open_ports},
+        "fingerprints": fingerprints,
+        "vendor": vendor,
+        "is_camera": is_camera,
+    }
+
+
+def _summarize_host(finding: dict) -> Hit:
+    """One summary Hit per responsive host."""
+    host = finding["host"]
+    open_ports = finding["open_ports"]
+    port_str = ", ".join(
+        f"{p}/{SERVICE_LABEL.get(p, '?')}" if SERVICE_LABEL.get(p) else str(p)
+        for p in open_ports
+    )
+    return Hit(
+        source="network", category="host",
+        title=f"{host} — {len(open_ports)} open port(s)",
+        status=ScanStatus.FOUND,
+        severity=Severity.INFO,
+        summary=port_str,
+        data={
+            "host": host,
+            "open_ports": open_ports,
+            "services": finding["services"],
+            "fingerprints": finding["fingerprints"],
+        },
+    )
+
+
+def _camera_hit(finding: dict) -> Hit:
+    host = finding["host"]
+    vendor = finding["vendor"] or "unidentified camera/DVR"
+    open_ports = finding["open_ports"]
+    # Prefer an HTTP URL to open the admin panel in a browser; fall
+    # back to RTSP if that's all we saw.
+    url = None
+    for p in open_ports:
+        if p in HTTPS_PORTS:
+            url = f"https://{host}:{p}/"
+            break
+        if p in HTTP_PORTS:
+            url = f"http://{host}:{p}/"
+            break
+    if not url:
+        for p in open_ports:
+            if p in RTSP_PORTS:
+                url = f"rtsp://{host}:{p}/"
+                break
+    title = next(
+        (fp.get("title") for fp in finding["fingerprints"].values() if fp.get("title")),
+        None,
+    )
+    summary_bits = [vendor]
+    if title:
+        summary_bits.append(f"page title: {title!r}")
+    if any(p in RTSP_PORTS for p in open_ports):
+        summary_bits.append("RTSP open")
+    return Hit(
+        source="network", category="camera",
+        title=f"Likely camera at {host}",
+        url=url,
+        status=ScanStatus.FOUND,
+        severity=Severity.HIGH,
+        summary=" — ".join(summary_bits),
+        data={
+            "host": host,
+            "vendor": vendor,
+            "open_ports": open_ports,
+            "fingerprints": finding["fingerprints"],
+        },
+    )
+
+
+async def run_network_scan(target: str, deep: bool = False) -> ScanResult:
+    """Scan one IP, CIDR, or hostname for open ports and cameras.
+
+    `deep=True` widens the per-host port sweep (same set either way
+    today; reserved for future expansion).
+    """
+    started = datetime.now(timezone.utc)
+    try:
+        net = _resolve_target(target)
+    except ValueError as e:
+        finished = datetime.now(timezone.utc)
+        return ScanResult(
+            target=target, scan_type="network",
+            started_at=started, finished_at=finished,
+            duration_ms=int((finished - started).total_seconds() * 1000),
+            hits=[Hit(
+                source="network", category="input",
+                title="Invalid target",
+                status=ScanStatus.ERROR, severity=Severity.INFO,
+                summary=str(e),
+            )],
+            errors=[str(e)],
+        )
+
+    if not _is_private_network(net) and not settings.allow_public_network_scan:
+        finished = datetime.now(timezone.utc)
+        return ScanResult(
+            target=target, scan_type="network",
+            started_at=started, finished_at=finished,
+            duration_ms=int((finished - started).total_seconds() * 1000),
+            hits=[Hit(
+                source="network", category="policy",
+                title="Refused: target is not on a private network",
+                status=ScanStatus.ERROR, severity=Severity.HIGH,
+                summary=(
+                    f"{net} includes public address space. Port-scanning "
+                    "someone else's network without permission is unlawful "
+                    "in most jurisdictions. Set ALLOW_PUBLIC_NETWORK_SCAN=1 "
+                    "in the backend .env to override."
+                ),
+            )],
+            errors=[f"blocked public target {net}"],
+        )
+
+    hosts = _hosts(net)
+    if len(hosts) > settings.network_scan_max_hosts:
+        finished = datetime.now(timezone.utc)
+        return ScanResult(
+            target=target, scan_type="network",
+            started_at=started, finished_at=finished,
+            duration_ms=int((finished - started).total_seconds() * 1000),
+            hits=[Hit(
+                source="network", category="input",
+                title="Range too large",
+                status=ScanStatus.ERROR, severity=Severity.INFO,
+                summary=(
+                    f"{len(hosts)} hosts > NETWORK_SCAN_MAX_HOSTS "
+                    f"({settings.network_scan_max_hosts}). Use a smaller "
+                    "CIDR (e.g. /24) or raise the cap."
+                ),
+            )],
+            errors=[f"range too large: {len(hosts)} hosts"],
+        )
+
+    log.info(
+        "network scan %s: %d host(s), %d port(s) each, concurrency=%d",
+        net, len(hosts), len(_ALL_PORTS), settings.network_scan_concurrency,
+    )
+
+    sem = asyncio.Semaphore(settings.network_scan_concurrency)
+    tcp_timeout = settings.network_scan_tcp_timeout
+    async with httpx.AsyncClient(
+        verify=False,  # cameras ship with self-signed certs; still no creds sent
+        timeout=5.0,
+        headers={"User-Agent": settings.user_agent},
+    ) as client:
+        findings = await asyncio.gather(
+            *[_scan_host(h, sem, client, tcp_timeout) for h in hosts],
+        )
+
+    responsive = [f for f in findings if f]
+    cameras = [f for f in responsive if f["is_camera"]]
+
+    hits: list[Hit] = [Hit(
+        source="network", category="summary",
+        title=f"Scanned {len(hosts)} host(s): {len(responsive)} responsive, {len(cameras)} likely camera(s)",
+        status=ScanStatus.FOUND,
+        severity=Severity.HIGH if cameras else Severity.INFO,
+        summary=f"CIDR {net} — ports: {', '.join(str(p) for p in _ALL_PORTS)}",
+        data={
+            "network": str(net),
+            "hosts_scanned": len(hosts),
+            "responsive_hosts": len(responsive),
+            "camera_hosts": len(cameras),
+            "ports": list(_ALL_PORTS),
+        },
+    )]
+    for finding in responsive:
+        hits.append(_summarize_host(finding))
+        if finding["is_camera"]:
+            hits.append(_camera_hit(finding))
+
+    finished = datetime.now(timezone.utc)
+    return ScanResult(
+        target=target, scan_type="network",
+        started_at=started, finished_at=finished,
+        duration_ms=int((finished - started).total_seconds() * 1000),
+        hits=hits,
+    )
+
+
+def network_scanner_info() -> list[dict]:
+    """Static entry for GET /scan/types — network uses a dedicated pipeline."""
+    return [
+        {"name": "port_sweep", "available": True, "requires_keys": [], "deep_only": False},
+        {"name": "http_fingerprint", "available": True, "requires_keys": [], "deep_only": False},
+        {"name": "rtsp_probe", "available": True, "requires_keys": [], "deep_only": False},
+        {"name": "camera_match", "available": True, "requires_keys": [], "deep_only": False},
+    ]

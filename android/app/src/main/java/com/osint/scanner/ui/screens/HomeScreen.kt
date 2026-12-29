@@ -114,6 +114,7 @@ private fun iconFor(type: ScanType): ImageVector = when (type) {
     ScanType.IP       -> Icons.Outlined.Dns
     ScanType.NAME     -> Icons.Outlined.Badge
     ScanType.IMAGE    -> Icons.Outlined.Image
+    ScanType.NETWORK  -> Icons.Outlined.Router
 }
 
 @Composable
