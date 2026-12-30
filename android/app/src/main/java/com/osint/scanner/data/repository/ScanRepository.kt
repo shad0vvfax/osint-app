@@ -3,6 +3,7 @@ package com.osint.scanner.data.repository
 import com.osint.scanner.data.api.OsintApi
 import com.osint.scanner.data.models.ScanRequest
 import com.osint.scanner.data.models.ScanResult
+import com.osint.scanner.data.network.LocalNetworkScanner
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -10,13 +11,21 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class ScanRepository @Inject constructor(private val api: OsintApi) {
+class ScanRepository @Inject constructor(
+    private val api: OsintApi,
+    private val localNetwork: LocalNetworkScanner,
+    private val settings: SettingsRepository,
+) {
     suspend fun scan(
         type: String,
         target: String,
         deep: Boolean = false,
     ): Result<ScanResult> = runCatching {
-        api.scan(type, ScanRequest(target, deep))
+        if (type == "network" && settings.current().networkScanOnDevice) {
+            localNetwork.scan(target)
+        } else {
+            api.scan(type, ScanRequest(target, deep))
+        }
     }
 
     suspend fun scanImage(

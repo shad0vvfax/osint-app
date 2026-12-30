@@ -74,7 +74,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan*, IntelX* |
 | **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
 | **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, TinEye, and Bing Visual Search. Keyless. |
-| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye), plus an mDNS / Bonjour pass that picks up cloud-only consumer cameras (Ring, Wyze, Eufy, Arlo, Nest, HomeKit). Default-limited to private networks; cap `/24`. |
+| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye), plus an mDNS / Bonjour pass that picks up cloud-only consumer cameras (Ring, Wyze, Eufy, Arlo, Nest, HomeKit). Default-limited to private networks; cap `/24`. A **Scan from this phone** toggle switches the Network tile to run the entire sweep on-device, against whichever WiFi the phone is on. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.

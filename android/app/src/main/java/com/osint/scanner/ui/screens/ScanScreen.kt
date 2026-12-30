@@ -119,6 +119,33 @@ fun ScanScreen(
                 }
             }
 
+            if (type == ScanType.NETWORK) {
+                val onDevice by vm.networkScanOnDevice.collectAsState()
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Checkbox(
+                        checked = onDevice,
+                        onCheckedChange = { vm.setNetworkScanOnDevice(it) },
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Scan from this phone", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (onDevice)
+                                "Scans the WiFi this phone is on. Works even if the backend " +
+                                "is unreachable or on a different network."
+                            else
+                                "Scans whatever LAN the backend is on (default). Uses the " +
+                                "backend's API keys and OUTBOUND_PROXY setting.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = { vm.run(type.id, target, deep) },

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.osint.scanner.data.models.ScanResult
 import com.osint.scanner.data.repository.HistoryRepository
 import com.osint.scanner.data.repository.ScanRepository
+import com.osint.scanner.data.repository.SettingsRepository
 import com.osint.scanner.data.repository.WatchlistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,10 +32,20 @@ class ScanViewModel @Inject constructor(
     private val scanRepo: ScanRepository,
     private val historyRepo: HistoryRepository,
     private val watchlistRepo: WatchlistRepository,
+    private val settingsRepo: SettingsRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val state: StateFlow<ScanUiState> = _state.asStateFlow()
+
+    /** Reactive view of the network-scan-on-device toggle for the Network screen. */
+    val networkScanOnDevice: StateFlow<Boolean> = settingsRepo.effective
+        .map { it.networkScanOnDevice }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setNetworkScanOnDevice(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setNetworkScanOnDevice(enabled) }
+    }
 
     /** (scanType, target) — null until the user starts typing. */
     private val _watchKey = MutableStateFlow<Pair<String, String>?>(null)
