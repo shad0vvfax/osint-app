@@ -136,16 +136,16 @@ class LocalNetworkScanner @Inject constructor(
     }
 
     /**
-     * Main entry point. Mirrors the backend's run_network_scan: same
-     * guard rails (host cap, vendor match rules, RTSP path probe),
-     * same hit shape, so the Android ResultList renders it exactly
-     * the same as a remote result.
+     * Main entry point for the on-device Network scan. TCP sweep +
+     * HTTP / RTSP banner grabs + vendor fingerprinting + mDNS browse
+     * for cloud-only consumer cameras — all from the phone, since
+     * mDNS and LAN probes only work from a host that's on the target
+     * L2 broadcast domain.
      *
-     * [allowPublic] mirrors the backend's ALLOW_PUBLIC_NETWORK_SCAN:
-     * off by default, since unauthorized port-scanning the public
-     * internet is unlawful almost everywhere. Use it only for ranges
-     * you have permission to scan (your own network while you're
-     * away, a server you own, a bug-bounty scope).
+     * [allowPublic]: off by default. Flip it on only for ranges you
+     * have permission to scan (your own network while you're away, a
+     * server you own, a bug-bounty scope). Unauthorized port-scanning
+     * the public internet is unlawful almost everywhere.
      */
     suspend fun scan(target: String, allowPublic: Boolean = false): ScanResult {
         val started = nowIso()

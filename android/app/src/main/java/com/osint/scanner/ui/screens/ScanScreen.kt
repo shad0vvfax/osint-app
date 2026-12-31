@@ -120,7 +120,6 @@ fun ScanScreen(
             }
 
             if (type == ScanType.NETWORK) {
-                val onDevice by vm.networkScanOnDevice.collectAsState()
                 val allowPublic by vm.allowPublicNetworkScan.collectAsState()
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -128,56 +127,31 @@ fun ScanScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Checkbox(
-                        checked = onDevice,
-                        onCheckedChange = { vm.setNetworkScanOnDevice(it) },
+                        checked = allowPublic,
+                        onCheckedChange = { vm.setAllowPublicNetworkScan(it) },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MaterialTheme.colorScheme.error,
+                        ),
                     )
                     Column(Modifier.weight(1f)) {
-                        Text("Scan from this phone", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            if (onDevice)
-                                "Scans the WiFi this phone is on. Works even if the backend " +
-                                "is unreachable or on a different network."
+                            "Allow public ranges",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (allowPublic) MaterialTheme.colorScheme.error
+                                    else LocalContentColor.current,
+                        )
+                        Text(
+                            if (allowPublic)
+                                "ON — public targets accepted. Scan only ranges you have " +
+                                "written permission to scan; unauthorized port-scanning is " +
+                                "unlawful in most places."
                             else
-                                "Scans whatever LAN the backend is on (default). Uses the " +
-                                "backend's API keys and OUTBOUND_PROXY setting.",
+                                "Off — only RFC1918 / loopback / link-local accepted. Flip on " +
+                                "to scan your home network while you're away (needs its " +
+                                "public WAN IP or a hostname).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         )
-                    }
-                }
-                if (onDevice) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Checkbox(
-                            checked = allowPublic,
-                            onCheckedChange = { vm.setAllowPublicNetworkScan(it) },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = MaterialTheme.colorScheme.error,
-                            ),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Allow public ranges",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (allowPublic) MaterialTheme.colorScheme.error
-                                        else LocalContentColor.current,
-                            )
-                            Text(
-                                if (allowPublic)
-                                    "ON — public targets accepted. Scan only ranges you have " +
-                                    "written permission to scan; unauthorized port-scanning is " +
-                                    "unlawful in most places."
-                                else
-                                    "Off — only RFC1918 / loopback / link-local accepted. Flip on " +
-                                    "to scan your home network while you're away (needs its " +
-                                    "public WAN IP or a hostname).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            )
-                        }
                     }
                 }
             }
@@ -221,7 +195,7 @@ private fun HintText(type: ScanType) {
             ScanType.IP -> "Geolocation, ASN, reverse DNS, DNSBL, Tor-exit, ISC/DShield reputation, Shodan + IntelX (if keys set)."
             ScanType.NAME -> "Candidate profiles for the name on GitHub, ORCID, and Keybase. Noisy by nature."
             ScanType.IMAGE -> ""  // routed to ImageScanScreen; never shown here.
-            ScanType.NETWORK -> "LAN sweep: open TCP ports + IP-camera fingerprint (Hikvision, Dahua, Axis, Reolink, etc.). Default-limited to private ranges; max /24."
+            ScanType.NETWORK -> "LAN sweep from this phone: open TCP ports + IP-camera fingerprint (Hikvision, Dahua, Axis, Reolink, etc.). Default-limited to private ranges; max /24."
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),

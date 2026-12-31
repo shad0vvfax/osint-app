@@ -74,7 +74,7 @@ in the app's private storage — `history.json` (summaries), `results.json`
 | **IP**       | ip-api (geo + ASN), reverse DNS, DNSBL (Spamhaus et al.), Tor-exit list, ISC/DShield reputation, Shodan*, IntelX* |
 | **Name**     | GitHub users search (full name), ORCID researcher search, Keybase user search. Noisy by nature — returns candidate profiles. |
 | **Image**    | Local EXIF parse (GPS, camera, timestamps, software) + reverse-search launchers for Google Lens, Yandex, TinEye, and Bing Visual Search. Keyless. |
-| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye), plus an mDNS / Bonjour pass that picks up cloud-only consumer cameras (Ring, Wyze, Eufy, Arlo, Nest, HomeKit). Default-limited to private networks; cap `/24`. A **Scan from this phone** toggle runs the entire sweep on-device against whichever WiFi the phone is on; a secondary **Allow public ranges** toggle (off by default) lets you point either side at a public IP you own, e.g. your home WAN IP while you're away. |
+| **Network**  | TCP sweep of an IP / CIDR for open ports + HTTP / RTSP banner fingerprinting against the common IP-camera and DVR makers (Hikvision, Dahua, Axis, Reolink, Foscam, Amcrest, Ubiquiti, D-Link, Vivotek, Mobotix, XMEye), plus an mDNS / Bonjour pass that picks up cloud-only consumer cameras (Ring, Wyze, Eufy, Arlo, Nest, HomeKit). **Runs on the phone itself**, not through the backend — mDNS needs the scanner to be on the same L2 broadcast domain as the cameras, which is the WiFi your phone is on. Default-limited to private networks; cap `/24`. An **Allow public ranges** toggle (off by default) lets you point the scan at a public IP you own, e.g. your home WAN IP while you're away. |
 
 `*` = needs an API key in `backend/.env`; scanner is skipped otherwise.
 `†` = requires `pip install -r requirements-deep.txt` on the backend.
@@ -117,8 +117,9 @@ OUTBOUND_PROXY=http://user:pass@proxy:8080
 ```
 
 SOCKS schemes need the `httpx[socks]` extra (already pinned). The
-Network scan tile deliberately **does not** honor this setting —
-scanning RFC1918 through a Tor exit would silently break.
+Network scan runs entirely on the phone, so this backend proxy
+doesn't apply to it; scanning RFC1918 through a Tor exit would
+silently break anyway.
 
 ## Network scan — legal note
 
@@ -128,33 +129,38 @@ vendor patterns. No credentials are ever sent and no login is ever
 attempted — the scan reports which hosts answer and which likely are
 cameras, nothing more.
 
-The backend **defaults to LAN-only**: targets outside RFC1918, loopback
-and link-local address space are refused with an error Hit. Flip
-`ALLOW_PUBLIC_NETWORK_SCAN=1` in `backend/.env` only for address ranges
-you have explicit written permission to scan — unauthorized port
-scanning is unlawful in most jurisdictions, whatever tool is used.
+The scan runs **entirely on the Android device**. The backend has no
+`/scan/network` endpoint — mDNS and LAN probes only work from a host
+that's physically on the target L2 broadcast domain, so routing them
+through a remote backend added no value and plenty of confusion.
 
-Range size is capped at `NETWORK_SCAN_MAX_HOSTS` (default 256, i.e. one
-`/24`). Per-host probes run against a camera-focused port set (80, 81,
-443, 554, 1935, 8000, 8080, 8081, 8443, 8554, 8888, 8899, 9000, 9090,
-37777, 34567) plus a general-purpose set (21, 22, 23, 25, 110, 139,
-143, 445, 3389, 5555, 5900, 7547, 8009, 8880, 9100, 32400). On open
-ports we also grab banners where a server speaks first — SSH /
-OpenSSH version strings, FTP / SMTP / POP3 / IMAP welcome lines, VNC
-`RFB 003.008`, plus HTTP `Server` headers for 7547 (ISP router CWMP)
-and 32400 (Plex). A /24 typically finishes in 20–60 s on a LAN.
+**Defaults to LAN-only**: targets outside RFC1918, loopback and
+link-local address space are refused with an error Hit. Flip the
+**Allow public ranges** checkbox on the scan screen only for address
+ranges you have explicit written permission to scan (your own home
+WAN IP while you're away, a VPS you own, a bug-bounty scope) —
+unauthorized port scanning is unlawful in most jurisdictions,
+whatever tool is used.
 
-In parallel with the TCP sweep, a short **mDNS / Bonjour browse** runs
-against the camera-relevant service types (`_hap._tcp`, `_rtsp._tcp`,
-`_onvif._tcp`, `_axis-video._tcp`, `_hikvision._tcp`, `_dahua._tcp`,
-`_eufy._tcp`, `_wyze._tcp`, `_nest-cam._tcp`, `_googlecast._tcp`,
-`_ubnt._tcp`). This picks up the cloud-only consumer cameras — Ring,
-Wyze, Eufy, Nest and HomeKit cams — which keep every TCP port closed on
-the LAN but still advertise themselves over multicast DNS. mDNS is
-link-local, so the backend has to be on the same WiFi / L2 broadcast
-domain as the cameras; cross-subnet scans silently return no mDNS
-records and the TCP sweep still runs as usual. Flip
-`NETWORK_SCAN_MDNS_ENABLED=0` to skip the mDNS pass.
+Range size is capped at 256 hosts (one `/24`). Per-host probes run
+against a camera-focused port set (80, 81, 443, 554, 1935, 8000,
+8080, 8081, 8443, 8554, 8888, 8899, 9000, 9090, 37777, 34567) plus a
+general-purpose set (21, 22, 23, 25, 110, 139, 143, 445, 3389, 5555,
+5900, 7547, 8009, 8880, 9100, 32400). On open ports we also grab
+banners where a server speaks first — SSH / OpenSSH version strings,
+FTP / SMTP / POP3 / IMAP welcome lines, VNC `RFB 003.008`, plus HTTP
+`Server` headers for 7547 (ISP router CWMP) and 32400 (Plex). A /24
+typically finishes in 20–60 s on a LAN.
+
+In parallel with the TCP sweep, a short **mDNS / Bonjour browse**
+runs against camera-relevant service types (`_hap`, `_rtsp`,
+`_onvif`, `_axis-video`, `_hikvision`, `_dahua`, `_eufy`, `_wyze`,
+`_nest-cam`, `_googlecast`, `_ubnt`). This picks up the cloud-only
+consumer cameras — Ring, Wyze, Eufy, Nest and HomeKit cams — which
+keep every TCP port closed on the LAN but still advertise themselves
+over multicast DNS. The browse uses Android's `NsdManager`, so the
+app needs `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`
+permissions (both already in the manifest).
 
 ## Deep scan
 

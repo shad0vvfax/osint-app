@@ -51,7 +51,7 @@ def test_openapi_json_served_with_token(client: TestClient) -> None:
     assert "openapi" in body
     assert "paths" in body
     # Spot-check an endpoint we know should be listed.
-    assert "/api/v1/scan/network" in body["paths"]
+    assert "/api/v1/scan/email" in body["paths"]
 
 
 def test_swagger_served_with_token(client: TestClient) -> None:

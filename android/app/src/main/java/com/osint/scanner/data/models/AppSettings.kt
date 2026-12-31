@@ -12,8 +12,6 @@ data class AppSettings(
     val apiToken: String = "",
     /** Per-entry cap on hits stored for history details. 0 = use built-in default. */
     val resultsMaxHits: Int = 0,
-    /** When true, Network scans run on the phone instead of calling the backend. */
-    val networkScanOnDevice: Boolean = false,
     /**
      * When true, the on-device Network scan accepts public (non-RFC1918)
      * targets. Default false — unauthorized port-scanning the public

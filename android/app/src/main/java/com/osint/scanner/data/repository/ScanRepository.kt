@@ -22,12 +22,10 @@ class ScanRepository @Inject constructor(
         deep: Boolean = false,
     ): Result<ScanResult> = runCatching {
         if (type == "network") {
+            // Network scan is on-device only — backend has no /scan/network.
+            // mDNS discovery and LAN probes need the phone's own network.
             val cfg = settings.current()
-            if (cfg.networkScanOnDevice) {
-                localNetwork.scan(target, allowPublic = cfg.allowPublicNetworkScan)
-            } else {
-                api.scan(type, ScanRequest(target, deep))
-            }
+            localNetwork.scan(target, allowPublic = cfg.allowPublicNetworkScan)
         } else {
             api.scan(type, ScanRequest(target, deep))
         }

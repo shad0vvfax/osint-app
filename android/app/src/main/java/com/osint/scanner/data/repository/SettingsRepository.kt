@@ -53,7 +53,6 @@ class SettingsRepository @Inject constructor(
                              else stored.resultsMaxHits.coerceIn(
                                  MIN_RESULTS_MAX_HITS, MAX_RESULTS_MAX_HITS,
                              ),
-            networkScanOnDevice = stored.networkScanOnDevice,
             allowPublicNetworkScan = stored.allowPublicNetworkScan,
         )
     }
@@ -74,10 +73,6 @@ class SettingsRepository @Inject constructor(
                                  ),
             )
         }
-    }
-
-    suspend fun setNetworkScanOnDevice(enabled: Boolean) {
-        store.updateData { it.copy(networkScanOnDevice = enabled) }
     }
 
     suspend fun setAllowPublicNetworkScan(enabled: Boolean) {

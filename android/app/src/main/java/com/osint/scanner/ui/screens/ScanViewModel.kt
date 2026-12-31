@@ -38,19 +38,10 @@ class ScanViewModel @Inject constructor(
     private val _state = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val state: StateFlow<ScanUiState> = _state.asStateFlow()
 
-    /** Reactive view of the network-scan-on-device toggle for the Network screen. */
-    val networkScanOnDevice: StateFlow<Boolean> = settingsRepo.effective
-        .map { it.networkScanOnDevice }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    /** Secondary toggle: allow public (non-RFC1918) targets on the on-device scan. */
+    /** Allow public (non-RFC1918) targets on the on-device Network scan. */
     val allowPublicNetworkScan: StateFlow<Boolean> = settingsRepo.effective
         .map { it.allowPublicNetworkScan }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    fun setNetworkScanOnDevice(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setNetworkScanOnDevice(enabled) }
-    }
 
     fun setAllowPublicNetworkScan(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setAllowPublicNetworkScan(enabled) }

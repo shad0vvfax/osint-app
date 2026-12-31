@@ -13,7 +13,6 @@ from app.core.models import ScanResult
 from app.core.security import require_token
 from app.scanners.base import registry
 from app.scanners.image_scanners import image_scanner_info, run_image_scan
-from app.scanners.network_scanner import network_scanner_info, run_network_scan
 
 router = APIRouter(dependencies=[Depends(require_token)])
 
@@ -113,17 +112,6 @@ async def scan_image(file: UploadFile = File(...)) -> ScanResult:
     return await run_image_scan(data, filename, file.content_type)
 
 
-@router.post("/scan/network", response_model=ScanResult)
-async def scan_network(body: ScanRequest) -> ScanResult:
-    """Sweep an IP / CIDR / hostname for open ports and IP cameras.
-
-    Defaults to LAN-only (private address space). Scans up to
-    `NETWORK_SCAN_MAX_HOSTS` addresses; flip `ALLOW_PUBLIC_NETWORK_SCAN=1`
-    in the backend .env to allow public ranges you have permission for.
-    """
-    return await run_network_scan(body.target.strip(), body.deep)
-
-
 @router.get("/scan/types")
 async def list_types() -> dict:
     out = {}
@@ -138,5 +126,4 @@ async def list_types() -> dict:
             for s in registry.for_target(t)
         ]
     out["image"] = image_scanner_info()
-    out["network"] = network_scanner_info()
     return out
