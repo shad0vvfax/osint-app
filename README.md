@@ -135,11 +135,14 @@ you have explicit written permission to scan — unauthorized port
 scanning is unlawful in most jurisdictions, whatever tool is used.
 
 Range size is capped at `NETWORK_SCAN_MAX_HOSTS` (default 256, i.e. one
-`/24`). Per-host probes run against a small camera-focused port set
-(80, 81, 443, 554, 1935, 8000, 8080, 8081, 8443, 8554, 8888, 8899,
-9000, 9090, 37777, 34567) plus a few general-purpose ones (22, 23, 21,
-25, 139, 445, 3389, 5900, 8009, 8880). A /24 typically finishes in
-20–60 s on a LAN.
+`/24`). Per-host probes run against a camera-focused port set (80, 81,
+443, 554, 1935, 8000, 8080, 8081, 8443, 8554, 8888, 8899, 9000, 9090,
+37777, 34567) plus a general-purpose set (21, 22, 23, 25, 110, 139,
+143, 445, 3389, 5555, 5900, 7547, 8009, 8880, 9100, 32400). On open
+ports we also grab banners where a server speaks first — SSH /
+OpenSSH version strings, FTP / SMTP / POP3 / IMAP welcome lines, VNC
+`RFB 003.008`, plus HTTP `Server` headers for 7547 (ISP router CWMP)
+and 32400 (Plex). A /24 typically finishes in 20–60 s on a LAN.
 
 In parallel with the TCP sweep, a short **mDNS / Bonjour browse** runs
 against the camera-relevant service types (`_hap._tcp`, `_rtsp._tcp`,

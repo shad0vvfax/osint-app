@@ -44,23 +44,31 @@ class LocalNetworkScanner @Inject constructor(
             8554, 8888, 8899, 9000, 9090, 37777, 34567,
         )
         private val NOISE_PORTS = intArrayOf(
-            22, 23, 21, 25, 139, 445, 3389, 5900, 8009, 8880,
+            22, 23, 21, 25, 110, 143, 139, 445, 3389, 5555,
+            5900, 7547, 8009, 8880, 9100, 32400,
         )
         val ALL_PORTS: IntArray = (CAMERA_PORTS.toSet() + NOISE_PORTS.toSet())
             .sorted().toIntArray()
 
-        private val HTTP_PORTS   = setOf(80, 81, 8000, 8080, 8081, 8888, 8899, 9000, 9090)
+        private val HTTP_PORTS   = setOf(80, 81, 8000, 8080, 8081, 8888, 8899,
+                                         9000, 9090, 7547, 32400)
         private val HTTPS_PORTS  = setOf(443, 8443)
         private val RTSP_PORTS   = setOf(554, 8554)
 
+        /** Ports where the server sends bytes on connect — passive banner grab. */
+        private val PASSIVE_BANNER_PORTS = setOf(21, 22, 23, 25, 110, 143, 5900)
+
         private val SERVICE_LABEL = mapOf(
             21 to "ftp", 22 to "ssh", 23 to "telnet", 25 to "smtp",
-            80 to "http", 81 to "http-alt", 139 to "netbios",
-            443 to "https", 445 to "smb", 554 to "rtsp", 1935 to "rtmp",
-            3389 to "rdp", 5900 to "vnc", 8000 to "http", 8009 to "ajp13",
+            80 to "http", 81 to "http-alt", 110 to "pop3", 139 to "netbios",
+            143 to "imap", 443 to "https", 445 to "smb",
+            554 to "rtsp", 1935 to "rtmp",
+            3389 to "rdp", 5555 to "adb", 5900 to "vnc",
+            7547 to "cwmp", 8000 to "http", 8009 to "ajp13",
             8080 to "http", 8081 to "http", 8443 to "https", 8554 to "rtsp",
             8880 to "http", 8888 to "http", 8899 to "http",
-            9000 to "http", 9090 to "http",
+            9000 to "http", 9090 to "http", 9100 to "jetdirect",
+            32400 to "plex",
             34567 to "xmeye", 37777 to "dahua",
         )
 
@@ -255,6 +263,7 @@ class LocalNetworkScanner @Inject constructor(
                         in HTTP_PORTS  -> httpBanner("http", host, port)
                         in HTTPS_PORTS -> httpBanner("https", host, port)
                         in RTSP_PORTS  -> rtspBanner(host, port)
+                        in PASSIVE_BANNER_PORTS -> passiveBanner(host, port)
                         else -> null
                     }
                     port to fp
@@ -297,6 +306,33 @@ class LocalNetworkScanner @Inject constructor(
 
     private suspend fun httpBanner(scheme: String, host: String, port: Int): Map<String, String?>? =
         OkHttpBanner.fetch(scheme, host, port, HTTP_TIMEOUT_MS)
+
+    /**
+     * Passive banner grab: connect, read a few bytes, keep the first
+     * printable line. For ports where the server speaks first (SSH /
+     * FTP / SMTP / POP3 / IMAP / Telnet / VNC). Reveals software
+     * versions that show up in CVE feeds.
+     */
+    private suspend fun passiveBanner(host: String, port: Int): Map<String, String?>? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                Socket().use { s ->
+                    s.connect(InetSocketAddress(host, port), RTSP_TIMEOUT_MS)
+                    s.soTimeout = RTSP_TIMEOUT_MS
+                    val buf = ByteArray(1024)
+                    val n = s.getInputStream().read(buf).coerceAtLeast(0)
+                    if (n == 0) return@use null
+                    val text = String(buf, 0, n, Charsets.ISO_8859_1).trim()
+                    val firstLine = text.lineSequence().firstOrNull { line ->
+                        line.isNotEmpty() && line.all { it == '\t' || it.code >= 32 }
+                    } ?: return@use null
+                    mapOf(
+                        "banner" to firstLine.take(200),
+                        "server" to null,
+                    )
+                }
+            }.getOrNull()
+        }
 
     private suspend fun rtspBanner(host: String, port: Int): Map<String, String?>? =
         withContext(Dispatchers.IO) {
@@ -371,11 +407,24 @@ class LocalNetworkScanner @Inject constructor(
             val label = SERVICE_LABEL[it]
             if (label != null) "$it/$label" else it.toString()
         }
+        val bannerLines = buildList {
+            for (port in f.openPorts) {
+                val fp = f.fingerprints[port] ?: continue
+                val banner = fp["banner"]
+                val server = fp["server"]
+                when {
+                    banner != null -> add("$port: $banner")
+                    server != null -> add("$port: Server: $server")
+                }
+            }
+        }
+        val summary = if (bannerLines.isEmpty()) portStr
+                      else portStr + "\n" + bannerLines.joinToString("\n")
         return Hit(
             source = "network", category = "host",
             title = "${f.host} — ${f.openPorts.size} open port(s)",
             status = ScanStatus.found, severity = Severity.info,
-            summary = portStr,
+            summary = summary,
         )
     }
 

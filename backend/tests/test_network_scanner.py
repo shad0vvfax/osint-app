@@ -238,6 +238,72 @@ async def test_run_network_scan_mdns_promotes_tcp_host(
 
 
 # --------------------------------------------------------------------------- #
+# New port coverage + banner grabs
+# --------------------------------------------------------------------------- #
+
+def test_all_ports_covers_the_extended_set() -> None:
+    """Regression check so the port list doesn't silently shrink again."""
+    expected_subset = {
+        21, 22, 23, 25, 80, 110, 139, 143, 443, 445, 554,
+        3389, 5555, 5900, 7547, 8000, 8080, 8443, 9100, 32400, 37777, 34567,
+    }
+    assert expected_subset.issubset(set(ns._ALL_PORTS))
+
+
+def test_http_ports_includes_cwmp_and_plex() -> None:
+    assert 7547 in ns.HTTP_PORTS
+    assert 32400 in ns.HTTP_PORTS
+
+
+def test_passive_banner_ports_speak_first_only() -> None:
+    """HTTP/RTSP have their own fingerprint; passive set stays passive."""
+    expected = {21, 22, 23, 25, 110, 143, 5900}
+    assert ns.PASSIVE_BANNER_PORTS == expected
+    assert ns.PASSIVE_BANNER_PORTS.isdisjoint(ns.HTTP_PORTS)
+    assert ns.PASSIVE_BANNER_PORTS.isdisjoint(ns.HTTPS_PORTS)
+    assert ns.PASSIVE_BANNER_PORTS.isdisjoint(ns.RTSP_PORTS)
+
+
+@pytest.mark.asyncio
+async def test_passive_banner_grabbed_on_ssh_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _only_22(_host: str, port: int, _timeout: float) -> bool:
+        return port == 22
+
+    async def _fake_banner(host: str, port: int, timeout: float = 3.0) -> dict:
+        return {"banner": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.4", "error": None}
+
+    monkeypatch.setattr(ns, "_tcp_probe", _only_22)
+    monkeypatch.setattr(ns, "_passive_banner", _fake_banner)
+    r = await ns.run_network_scan("192.168.1.30")
+    host_hit = next(h for h in r.hits if h.category == "host")
+    assert "SSH-2.0-OpenSSH_9.6p1" in (host_hit.summary or "")
+    # Still not flagged as a camera (no camera indicator was present).
+    assert not any(h.category == "camera" for h in r.hits)
+
+
+@pytest.mark.asyncio
+async def test_plex_port_fingerprinted_via_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _only_32400(_host: str, port: int, _timeout: float) -> bool:
+        return port == 32400
+
+    async def _fake_http(_client, _scheme, host, port) -> dict:
+        return {"status": 401, "server": "Plex/1.40.4.8679",
+                "www_authenticate": None, "title": None,
+                "url": f"http://{host}:{port}/"}
+
+    monkeypatch.setattr(ns, "_tcp_probe", _only_32400)
+    monkeypatch.setattr(ns, "_http_fingerprint", _fake_http)
+    r = await ns.run_network_scan("192.168.1.40")
+    host_hit = next(h for h in r.hits if h.category == "host")
+    assert "Plex/1.40.4.8679" in (host_hit.summary or "")
+    assert not any(h.category == "camera" for h in r.hits)
+
+
+# --------------------------------------------------------------------------- #
 # False-positive guard: port 8000 alone must not mark a host as a camera
 # --------------------------------------------------------------------------- #
 

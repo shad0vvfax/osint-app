@@ -48,19 +48,35 @@ log = logging.getLogger(__name__)
 # notable noise on the same sweep.
 CAMERA_PORTS = (80, 81, 443, 554, 1935, 8000, 8080, 8081, 8443,
                 8554, 8888, 8899, 9000, 9090, 37777, 34567)
-NOISE_PORTS = (22, 23, 21, 25, 139, 445, 3389, 5900, 8009, 8880)
+NOISE_PORTS = (22, 23, 21, 25, 139, 445, 3389, 5900, 8009, 8880,
+               110, 143,          # POP3 / IMAP (passive banners)
+               5555,              # Android ADB over network
+               7547,              # CWMP / TR-069 (ISP router remote config)
+               9100,              # printer JetDirect
+               32400)             # Plex media server
 _ALL_PORTS = tuple(sorted(set(CAMERA_PORTS + NOISE_PORTS)))
 
-HTTP_PORTS = {80, 81, 8000, 8080, 8081, 8888, 8899, 9000, 9090}
+HTTP_PORTS = {80, 81, 8000, 8080, 8081, 8888, 8899, 9000, 9090,
+              7547,   # CWMP exposes HTTP basic auth
+              32400}  # Plex HTTP API
 HTTPS_PORTS = {443, 8443}
 RTSP_PORTS = {554, 8554}
 
+# Ports where the server speaks first on connect — passively read a few
+# bytes and keep whatever human-readable line comes back. These are
+# cheap: no payload sent, no login attempted.
+PASSIVE_BANNER_PORTS = {21, 22, 23, 25, 110, 143, 5900}
+
 SERVICE_LABEL = {
-    21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 80: "http", 81: "http-alt",
-    139: "netbios", 443: "https", 445: "smb", 554: "rtsp", 1935: "rtmp",
-    3389: "rdp", 5900: "vnc", 8000: "http", 8009: "ajp13", 8080: "http",
+    21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp",
+    80: "http", 81: "http-alt", 110: "pop3", 139: "netbios",
+    143: "imap", 443: "https", 445: "smb", 554: "rtsp", 1935: "rtmp",
+    3389: "rdp", 5555: "adb", 5900: "vnc",
+    7547: "cwmp", 8000: "http", 8009: "ajp13", 8080: "http",
     8081: "http", 8443: "https", 8554: "rtsp", 8880: "http",
     8888: "http", 8899: "http", 9000: "http", 9090: "http",
+    9100: "jetdirect",
+    32400: "plex",
     34567: "xmeye",  # Xiongmai DVRs
     37777: "dahua",  # Dahua proprietary
 }
@@ -227,6 +243,45 @@ async def _tcp_probe(host: str, port: int, timeout: float) -> bool:
     finally:
         del reader
     return True
+
+
+async def _passive_banner(host: str, port: int, timeout: float = 3.0) -> dict:
+    """Passive banner grab. Connect, read a few bytes, keep the first line.
+
+    No payload sent — for ports where the server speaks first (SSH / FTP
+    / SMTP / POP3 / IMAP / Telnet / VNC). Reveals software versions
+    that show up in CVE feeds (e.g. OpenSSH 7.4 → CVE-2018-15473).
+    """
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), timeout=timeout,
+        )
+    except (OSError, asyncio.TimeoutError) as e:
+        return {"error": e.__class__.__name__}
+    try:
+        data = await asyncio.wait_for(reader.read(1024), timeout=timeout)
+    except Exception as e:
+        data = b""
+        err = e.__class__.__name__
+    else:
+        err = None
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+    text = data.decode("latin1", errors="replace").strip()
+    # Keep the first non-empty line, trimmed; skip binary control bytes.
+    first_line = next(
+        (line for line in text.splitlines()
+         if line and all(ch == "\t" or ord(ch) >= 32 for ch in line)),
+        "",
+    )
+    return {
+        "banner": first_line[:200] or None,
+        "error": err,
+    }
 
 
 async def _http_fingerprint(
@@ -407,6 +462,11 @@ async def _scan_host(
                 _rtsp_fingerprint(host, port),
                 name=f"rtsp-{host}-{port}",
             ))
+        elif port in PASSIVE_BANNER_PORTS:
+            fp_tasks.append(asyncio.create_task(
+                _passive_banner(host, port),
+                name=f"banner-{host}-{port}",
+            ))
     fp_done = await asyncio.gather(*fp_tasks, return_exceptions=True)
     # Zip back by task name — map to original port.
     for task, data in zip(fp_tasks, fp_done, strict=True):
@@ -458,21 +518,35 @@ def _summarize_host(finding: dict) -> Hit:
     """One summary Hit per responsive host."""
     host = finding["host"]
     open_ports = finding["open_ports"]
+    fps: dict[int, dict] = finding.get("fingerprints") or {}
     port_str = ", ".join(
         f"{p}/{SERVICE_LABEL.get(p, '?')}" if SERVICE_LABEL.get(p) else str(p)
         for p in open_ports
     )
+    # Any passive banners or HTTP server headers worth showing inline?
+    banner_bits: list[str] = []
+    for port in open_ports:
+        fp = fps.get(port) or {}
+        banner = fp.get("banner")
+        server = fp.get("server")
+        if banner:
+            banner_bits.append(f"{port}: {banner}")
+        elif server:
+            banner_bits.append(f"{port}: Server: {server}")
+    summary = port_str
+    if banner_bits:
+        summary = f"{port_str}\n" + "\n".join(banner_bits)
     return Hit(
         source="network", category="host",
         title=f"{host} — {len(open_ports)} open port(s)",
         status=ScanStatus.FOUND,
         severity=Severity.INFO,
-        summary=port_str,
+        summary=summary,
         data={
             "host": host,
             "open_ports": open_ports,
             "services": finding["services"],
-            "fingerprints": finding["fingerprints"],
+            "fingerprints": fps,
         },
     )
 
