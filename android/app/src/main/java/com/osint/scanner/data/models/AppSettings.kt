@@ -14,4 +14,12 @@ data class AppSettings(
     val resultsMaxHits: Int = 0,
     /** When true, Network scans run on the phone instead of calling the backend. */
     val networkScanOnDevice: Boolean = false,
+    /**
+     * When true, the on-device Network scan accepts public (non-RFC1918)
+     * targets. Default false — unauthorized port-scanning the public
+     * internet is unlawful in most places. Only turn on for ranges you
+     * have explicit written permission to scan (your own network while
+     * you're away from it, a server you own, a bug-bounty scope, etc).
+     */
+    val allowPublicNetworkScan: Boolean = false,
 )

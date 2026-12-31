@@ -121,6 +121,7 @@ fun ScanScreen(
 
             if (type == ScanType.NETWORK) {
                 val onDevice by vm.networkScanOnDevice.collectAsState()
+                val allowPublic by vm.allowPublicNetworkScan.collectAsState()
                 Spacer(Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -142,6 +143,41 @@ fun ScanScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         )
+                    }
+                }
+                if (onDevice) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = allowPublic,
+                            onCheckedChange = { vm.setAllowPublicNetworkScan(it) },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = MaterialTheme.colorScheme.error,
+                            ),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Allow public ranges",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (allowPublic) MaterialTheme.colorScheme.error
+                                        else LocalContentColor.current,
+                            )
+                            Text(
+                                if (allowPublic)
+                                    "ON — public targets accepted. Scan only ranges you have " +
+                                    "written permission to scan; unauthorized port-scanning is " +
+                                    "unlawful in most places."
+                                else
+                                    "Off — only RFC1918 / loopback / link-local accepted. Flip on " +
+                                    "to scan your home network while you're away (needs its " +
+                                    "public WAN IP or a hostname).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            )
+                        }
                     }
                 }
             }

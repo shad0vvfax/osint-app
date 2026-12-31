@@ -21,8 +21,13 @@ class ScanRepository @Inject constructor(
         target: String,
         deep: Boolean = false,
     ): Result<ScanResult> = runCatching {
-        if (type == "network" && settings.current().networkScanOnDevice) {
-            localNetwork.scan(target)
+        if (type == "network") {
+            val cfg = settings.current()
+            if (cfg.networkScanOnDevice) {
+                localNetwork.scan(target, allowPublic = cfg.allowPublicNetworkScan)
+            } else {
+                api.scan(type, ScanRequest(target, deep))
+            }
         } else {
             api.scan(type, ScanRequest(target, deep))
         }

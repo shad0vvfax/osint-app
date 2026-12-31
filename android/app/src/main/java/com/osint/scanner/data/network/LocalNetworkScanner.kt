@@ -129,21 +129,29 @@ class LocalNetworkScanner @Inject constructor(
 
     /**
      * Main entry point. Mirrors the backend's run_network_scan: same
-     * guard rails (LAN-only, host cap), same hit shape, so the Android
-     * ResultList renders it exactly the same as a remote result.
+     * guard rails (host cap, vendor match rules, RTSP path probe),
+     * same hit shape, so the Android ResultList renders it exactly
+     * the same as a remote result.
+     *
+     * [allowPublic] mirrors the backend's ALLOW_PUBLIC_NETWORK_SCAN:
+     * off by default, since unauthorized port-scanning the public
+     * internet is unlawful almost everywhere. Use it only for ranges
+     * you have permission to scan (your own network while you're
+     * away, a server you own, a bug-bounty scope).
      */
-    suspend fun scan(target: String): ScanResult {
+    suspend fun scan(target: String, allowPublic: Boolean = false): ScanResult {
         val started = nowIso()
         val net = parseCidr(target.trim())
             ?: return errorResult(target, started,
                 "input", "Invalid target",
                 "Expected an IP (192.168.1.5) or CIDR (192.168.1.0/24).")
 
-        if (!net.isPrivate()) {
+        if (!net.isPrivate() && !allowPublic) {
             return errorResult(target, started,
                 "policy", "Refused: target is not on a private network",
-                "${net.cidrString()} includes public address space. The on-device " +
-                "scan only runs against RFC1918 / loopback / link-local ranges.")
+                "${net.cidrString()} includes public address space. Turn on " +
+                "\"Allow public ranges\" in the scan screen only for targets " +
+                "you have permission to scan.")
         }
 
         val hosts = net.hosts().toList()
